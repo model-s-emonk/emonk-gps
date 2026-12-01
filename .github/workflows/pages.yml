@@ -27,8 +27,7 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
-      # Fallback SPA: GitHub Pages sirve 404.html para rutas profundas (/devices/123)
-      - run: cp dist/index.html dist/404.html
+          VITE_HASH_ROUTER: 'true'
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

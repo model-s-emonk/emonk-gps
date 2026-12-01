@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Emonk GPS</title>
+    <script>
+      // GitHub Pages: convierte enlaces antiguos sin # (/emonk-gps/devices/1) en rutas con # (/emonk-gps/#/devices/1)
+      var parts = location.pathname.split('/')
+      var base = '/' + parts[1] + '/'
+      var rest = parts.slice(2).join('/')
+      location.replace(base + '#/' + rest + location.search + location.hash)
+    </script>
+  </head>
+  <body></body>
+</html>

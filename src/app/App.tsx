@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import Layout from './Layout'
 import LoginPage from './pages/Login'
@@ -37,15 +37,22 @@ function Guarded() {
   )
 }
 
+/**
+ * En hosting estático sin reescritura de rutas (GitHub Pages) usamos rutas con # para que
+ * el servidor siempre entregue index.html con 200. En CloudFront se usará BrowserRouter.
+ */
+const Router = ({ children }: { children: React.ReactNode }) =>
+  import.meta.env.VITE_HASH_ROUTER === 'true' ? <HashRouter>{children}</HashRouter> : <BrowserRouter basename={import.meta.env.BASE_URL}>{children}</BrowserRouter>
+
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <Router>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/*" element={<Guarded />} />
         </Routes>
-      </BrowserRouter>
+      </Router>
     </AuthProvider>
   )
 }
