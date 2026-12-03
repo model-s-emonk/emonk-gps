@@ -1,4 +1,5 @@
-import { Building2, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import { ClientLogo, LogoInput } from '../components/ClientLogo'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type NewClient } from '@/api'
@@ -30,9 +31,7 @@ export default function ClientsPage() {
           {clients.map((c) => (
             <Link key={c.id} to={`/clients/${c.id}`} className="card p-5 transition hover:border-brand-500 hover:shadow">
               <div className="flex items-start gap-3">
-                <div className="rounded-lg bg-brand-50 p-2 text-brand-700">
-                  <Building2 size={20} />
-                </div>
+                <ClientLogo client={c} className="h-10 w-16 shrink-0" />
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{c.name}</div>
                   <div className="text-xs text-slate-500">
@@ -90,6 +89,10 @@ function NewClientModal({ onClose, onCreated }: { onClose(): void; onCreated(id:
         <Field label="Razón social">
           <input className="input" value={f.name} onChange={set('name')} required />
         </Field>
+        <div>
+          <span className="field-label">Logo de la empresa</span>
+          <LogoInput name={f.name} value={f.logoUrl} onChange={(logoUrl) => setF({ ...f, logoUrl })} />
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="País">
             <select className="input" value={f.country} onChange={(e) => setF({ ...f, country: e.target.value as CountryCode })}>

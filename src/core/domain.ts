@@ -30,6 +30,11 @@ export interface Client {
   contactName: string
   contactEmail: string
   phone?: string
+  /**
+   * Logo de la empresa (marca blanca). En la demo es un data URL guardado en localStorage;
+   * en producción será la URL pública del archivo en S3/CloudFront.
+   */
+  logoUrl?: string
   active: boolean
   createdAt: ISODate
 }

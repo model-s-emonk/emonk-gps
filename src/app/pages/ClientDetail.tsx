@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '@/api'
 import { COUNTRIES } from '@/core/domain'
+import { LogoInput } from '../components/ClientLogo'
 import { UsersPanel } from '../components/UsersPanel'
 import { displayStatus, ErrorBox, Loading, PageHeader, StatusBadge } from '../components/ui'
 import { timeAgo } from '../lib/format'
@@ -20,6 +21,20 @@ export default function ClientDetailPage() {
         <ArrowLeft size={15} /> Clientes
       </Link>
       <PageHeader title={c.name} subtitle={`${COUNTRIES[c.country].flag} ${COUNTRIES[c.country].name} · ${COUNTRIES[c.country].taxIdLabel} ${c.taxId} · ${c.contactName} · ${c.contactEmail}${c.phone ? ` · ${c.phone}` : ''}`} />
+      <div className="card mb-5 flex flex-wrap items-center justify-between gap-4 p-4">
+        <div>
+          <div className="font-semibold">Marca del cliente</div>
+          <p className="text-xs text-slate-500">Los usuarios de {c.name} ven este logo en la plataforma en lugar del de Emonk.</p>
+        </div>
+        <LogoInput
+          name={c.name}
+          value={c.logoUrl}
+          onChange={async (logoUrl) => {
+            const updated = await api.updateClient(c.id, { logoUrl })
+            client.setData({ ...updated })
+          }}
+        />
+      </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <UsersPanel clientId={c.id} />
         <div className="card overflow-hidden">
