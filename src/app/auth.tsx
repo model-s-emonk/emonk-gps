@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api } from '@/api'
 import type { Client, User } from '@/core/domain'
+import { applyBrand } from './lib/theme'
 
 interface AuthCtx {
   user: User | null
@@ -35,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
   useEffect(() => {
     document.title = client ? `${client.name} · Rastreo` : 'Emonk GPS'
+    applyBrand(client?.brandColor)
   }, [client])
   return (
     <Ctx.Provider

@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react'
-import { ClientLogo, LogoInput } from '../components/ClientLogo'
+import { BrandFields, ClientLogo, cleanBrand } from '../components/ClientLogo'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type NewClient } from '@/api'
@@ -72,13 +72,13 @@ function NewClientModal({ onClose, onCreated }: { onClose(): void; onCreated(id:
   const [error, setError] = useState<string>()
   const set = (k: keyof NewClient) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   return (
-    <Modal title="Nuevo cliente" onClose={onClose}>
+    <Modal title="Nuevo cliente" onClose={onClose} wide>
       <form
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault()
           try {
-            const c = await api.createClient(f)
+            const c = await api.createClient(cleanBrand(f))
             if (adminEmail) await api.createUser({ clientId: c.id, name: f.contactName || adminEmail, email: adminEmail, role: 'client_admin' })
             onCreated(c.id)
           } catch (err) {
@@ -89,9 +89,8 @@ function NewClientModal({ onClose, onCreated }: { onClose(): void; onCreated(id:
         <Field label="Razón social">
           <input className="input" value={f.name} onChange={set('name')} required />
         </Field>
-        <div>
-          <span className="field-label">Logo de la empresa</span>
-          <LogoInput name={f.name} value={f.logoUrl} onChange={(logoUrl) => setF({ ...f, logoUrl })} />
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <BrandFields value={f} onChange={(patch) => setF((prev) => ({ ...prev, ...patch }))} />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="País">

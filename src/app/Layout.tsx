@@ -4,7 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { api } from '@/api'
 import { ROLE_LABELS } from '@/core/domain'
 import { useAuth } from './auth'
-import { ClientLogo } from './components/ClientLogo'
+import { SidebarBrand } from './components/ClientLogo'
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { user, client, logout } = useAuth()
@@ -20,22 +20,11 @@ export default function Layout({ children }: { children: ReactNode }) {
   ]
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col bg-slate-900 text-slate-300 md:w-60">
-        {client?.logoUrl ? (
-          // Marca blanca: el usuario de un cliente ve el logo de su empresa
-          <div className="px-4 py-4">
-            <div className="flex h-16 items-center justify-center rounded-lg bg-white px-3 py-2">
-              <ClientLogo client={client} className="h-full w-full" />
-            </div>
-            <div className="mt-2 text-center text-[11px] text-slate-400">Gestión de flotas</div>
-          </div>
-        ) : client ? (
-          <div className="flex items-center gap-2 px-5 py-4">
-            <ClientLogo client={client} className="h-8 w-8 shrink-0" />
-            <div className="min-w-0">
-              <div className="truncate font-semibold text-white">{client.name}</div>
-              <div className="text-[11px] text-slate-400">Gestión de flotas</div>
-            </div>
+      <aside className="flex shrink-0 flex-col bg-(--sidebar-bg) text-slate-300 md:w-60">
+        {client ? (
+          // Marca blanca: el usuario de un cliente ve el logo y los colores de su empresa
+          <div className={client.logoUrl ? 'mb-3' : ''}>
+            <SidebarBrand client={client} />
           </div>
         ) : (
           <div className="flex items-center gap-2 px-5 py-4">
@@ -55,7 +44,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 to={i.to}
                 end={i.to === '/'}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${isActive ? 'bg-brand-600 text-white' : 'hover:bg-slate-800 hover:text-white'}`
+                  `flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${isActive ? 'bg-brand-600 text-white' : 'hover:bg-brand-600/25 hover:text-white'}`
                 }
               >
                 <i.icon size={17} /> {i.label}
@@ -65,11 +54,11 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="hidden px-4 pb-3 text-[11px] leading-snug text-amber-300/80 md:block">
           Demo con datos ficticios. Los nombres de empresas son solo de ejemplo y no representan una relación comercial.
         </div>
-        <div className="hidden border-t border-slate-800 p-4 md:block">
+        <div className="hidden border-t border-white/10 p-4 md:block">
           <div className="text-sm font-medium text-white">{user?.name}</div>
           <div className="text-xs text-slate-400">{user && ROLE_LABELS[user.role]}</div>
           <div className="mt-3 flex gap-2">
-            <button onClick={logout} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-slate-800 hover:text-white">
+            <button onClick={logout} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-brand-600/25 hover:text-white">
               <LogOut size={14} /> Salir
             </button>
             <button
@@ -78,7 +67,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 await api.resetDemo()
                 location.reload()
               }}
-              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-slate-800 hover:text-white"
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-brand-600/25 hover:text-white"
               title="Restaurar datos de demo"
             >
               <RotateCcw size={14} /> Reset demo

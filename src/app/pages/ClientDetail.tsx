@@ -1,8 +1,9 @@
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '@/api'
-import { COUNTRIES } from '@/core/domain'
-import { LogoInput } from '../components/ClientLogo'
+import { useState } from 'react'
+import { COUNTRIES, type Client } from '@/core/domain'
+import { BrandFields, cleanBrand, type Brand } from '../components/ClientLogo'
 import { UsersPanel } from '../components/UsersPanel'
 import { displayStatus, ErrorBox, Loading, PageHeader, StatusBadge } from '../components/ui'
 import { timeAgo } from '../lib/format'
@@ -21,20 +22,7 @@ export default function ClientDetailPage() {
         <ArrowLeft size={15} /> Clientes
       </Link>
       <PageHeader title={c.name} subtitle={`${COUNTRIES[c.country].flag} ${COUNTRIES[c.country].name} · ${COUNTRIES[c.country].taxIdLabel} ${c.taxId} · ${c.contactName} · ${c.contactEmail}${c.phone ? ` · ${c.phone}` : ''}`} />
-      <div className="card mb-5 flex flex-wrap items-center justify-between gap-4 p-4">
-        <div>
-          <div className="font-semibold">Marca del cliente</div>
-          <p className="text-xs text-slate-500">Los usuarios de {c.name} ven este logo en la plataforma en lugar del de Emonk.</p>
-        </div>
-        <LogoInput
-          name={c.name}
-          value={c.logoUrl}
-          onChange={async (logoUrl) => {
-            const updated = await api.updateClient(c.id, { logoUrl })
-            client.setData({ ...updated })
-          }}
-        />
-      </div>
+      <BrandCard key={c.id} client={c} onSaved={(updated) => client.setData({ ...updated })} />
       <div className="grid gap-5 lg:grid-cols-2">
         <UsersPanel clientId={c.id} />
         <div className="card overflow-hidden">
@@ -63,5 +51,38 @@ export default function ClientDetailPage() {
         </div>
       </div>
     </>
+  )
+}
+
+function BrandCard({ client: c, onSaved }: { client: Client; onSaved(c: Client): void }) {
+  const initial: Brand = { name: c.name, logoUrl: c.logoUrl, brandColor: c.brandColor, logoBg: c.logoBg }
+  const [b, setB] = useState<Brand>(initial)
+  const [msg, setMsg] = useState<string>()
+  const dirty = JSON.stringify(b) !== JSON.stringify(initial)
+  return (
+    <div className="card mb-5 p-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="font-semibold">Marca del cliente</div>
+          <p className="text-xs text-slate-500">Los usuarios de {c.name} ven este logo y estos colores en lugar de los de Emonk.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          {msg && <span className="text-sm text-green-700">{msg}</span>}
+          <button
+            className="btn-primary"
+            disabled={!dirty}
+            onClick={async () => {
+              const { logoUrl, brandColor, logoBg } = cleanBrand(b)
+              onSaved(await api.updateClient(c.id, { logoUrl, brandColor, logoBg }))
+              setMsg('Marca guardada')
+              setTimeout(() => setMsg(undefined), 2500)
+            }}
+          >
+            Guardar marca
+          </button>
+        </div>
+      </div>
+      <BrandFields value={b} onChange={(patch) => setB((prev) => ({ ...prev, ...patch }))} />
+    </div>
   )
 }

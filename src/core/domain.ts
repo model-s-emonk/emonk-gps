@@ -21,6 +21,8 @@ export const COUNTRIES: Record<CountryCode, { name: string; flag: string; timezo
   AR: { name: 'Argentina', flag: '🇦🇷', timezone: 'America/Argentina/Buenos_Aires', taxIdLabel: 'CUIT', taxIdHint: '30-12345678-9', plateHint: 'AB 123 CD' },
 }
 
+export type LogoBackground = 'light' | 'dark' | 'brand'
+
 export interface Client {
   id: string
   name: string
@@ -35,6 +37,10 @@ export interface Client {
    * en producción será la URL pública del archivo en S3/CloudFront.
    */
   logoUrl?: string
+  /** Color primario de la marca (hex). Se usa en botones, menú activo y hovers */
+  brandColor?: string
+  /** Fondo sobre el que se muestra el logo en la barra lateral */
+  logoBg?: LogoBackground
   active: boolean
   createdAt: ISODate
 }
