@@ -12,6 +12,9 @@ export function createSimulatedAdapter(info: ProviderInfo): GpsProviderAdapter {
     async getSnapshot(externalId) {
       return sim.snapshot(externalId, externalId)
     },
+    async getSnapshots(externalIds) {
+      return externalIds.map((id) => sim.snapshot(id, id))
+    },
     async getTrack(externalId, range: TimeRange) {
       return sim.track(externalId, range)
     },
@@ -25,9 +28,9 @@ export function createSimulatedAdapter(info: ProviderInfo): GpsProviderAdapter {
     async getMileage(externalId, range) {
       return sim.mileage(externalId, range)
     },
-    async sendCommand(_externalId, payload) {
+    async sendCommand(_externalId, cmd) {
       await new Promise((r) => setTimeout(r, 600))
-      return { ok: true, message: `Comando "${payload}" encolado (simulado)` }
+      return { ok: true, message: `Comando "${cmd.payload}" encolado (simulado)` }
     },
   }
 }

@@ -1,7 +1,7 @@
 # Arquitectura objetivo en AWS (serverless)
 
 Objetivo: casi cero mantenimiento de servidores, costo proporcional al uso y escalar a
-decenas de miles de equipos reportando cada 10–30 s.
+decenas de miles de equipos de **varios fabricantes**, cada uno con su API.
 
 ```
                     ┌──────────── CloudFront + S3 (SPA React) ────────────┐
@@ -9,94 +9,179 @@ Usuarios ──HTTPS──▶ │                                               
                     └──────┬───────────────────────────────────────────────┘
                            │ JWT (Cognito)
                     API Gateway (HTTP API) ──▶ Lambdas "api" (Node 22, TS)
-                           │                         │
-                           │                 DynamoDB (tenants, usuarios, equipos,
-                           │                 último estado, comandos, alarmas)
-                           │                         │
-                           │                 DynamoDB "positions" (TTL 90 d) ◀──┐
-                           │                 S3 data lake (Parquet) + Athena ◀──┤
-                           │                                                    │
-             ┌─────────────┴──────────── INGESTA ───────────────────────────────┤
+                           │        │                  │
+                           │        │ LECTURA          │ CONTROL (comandos, config,
+                           │        ▼                  │ abrir sesión en vivo)
+                           │  NUESTRA BASE             ▼
+                           │  DynamoDB: device_state,  Command service ──▶ API del proveedor
+                           │  positions, alarms,       (Lambda, sin reintentos)
+                           │  commands, sync_state,
+                           │  live_sessions            ▲ escribe
+                           │  S3 Parquet + Athena      │
+                           │        ▲                  │
+             ┌─────────────┴────────┴─── INGESTA ──────┴───────────────────────┐
              │                                                                  │
-  EventBridge Scheduler ─▶ Lambda poller (por proveedor/cuenta, respeta QPS) ───┤
-  (proveedores "pull": 芯跃/Corefly)          │                                  │
-                                              ▼                                  │
-  Webhooks (proveedores "push") ─▶ API GW ─▶ SQS ─▶ Lambda normalizer ───────────┤
-                                                                                 │
-  Equipos TCP (GT06, etc.) ─▶ NLB ─▶ ECS Fargate listener ─▶ Kinesis ────────────┘
+  EventBridge Scheduler ─▶ Ingestor pull (1 Lambda por cuenta de proveedor) ────┤
+  Step Functions Express ─▶ "hot loop" de seguimiento en vivo (5–10 s) ─────────┤
+  Webhooks (proveedores push) ─▶ API GW ─▶ SQS ─▶ Lambda normalizer ────────────┤
+  Equipos TCP (GT06…) ─▶ NLB ─▶ ECS Fargate listener ─▶ Kinesis ────────────────┘
                                                               │
-                                                              └▶ Lambda reglas
-                                                                 (alarmas propias,
-                                                                 geocercas, avisos)
+                                              Lambda reglas (alarmas propias,
+                                              geocercas, avisos)
 ```
 
-## Piezas
+## Principios
 
-| Capa | Servicio | Por qué |
+1. **Nuestra base es la fuente de verdad para toda lectura.** Mapa, historial, alarmas y
+   reportes leen de DynamoDB/S3; la UI y la API pública **nunca** llaman al proveedor para
+   leer. Si un proveedor se cae, la plataforma sigue funcionando y muestra "último dato hace X".
+2. **Solo dos servicios hablan con proveedores**: el **Ingestor** (lectura) y el
+   **Command service** (escritura/control). Ambos usan el mismo contrato
+   `GpsProviderAdapter` (`src/core/providers/types.ts`).
+3. **Lo único "en vivo" hacia el proveedor**: enviar comandos / cambios de configuración y el
+   seguimiento en tiempo real. Este último se resuelve con *polling acelerado* del equipo
+   observado: el ingestor lo consulta más seguido y lo guarda; la UI sigue leyendo de nuestra base.
+4. **Todo se guarda normalizado** en el modelo canónico (`src/core/domain.ts`: WGS84, UTC,
+   enums propios) **y en crudo** en S3, para poder reprocesar si mejora un adaptador.
+
+## Flujos de ingesta
+
+| Flujo | Disparador | Proveedor → nuestra base |
 |---|---|---|
-| Frontend | S3 + CloudFront (o Amplify Hosting) | Estático, sin servidores |
-| Autenticación | Cognito User Pools | Usuarios por cliente; `custom:clientId` y grupo (`platform_admin`, `client_admin`, `client_user`) en el JWT. Invitaciones por email |
-| API | API Gateway HTTP API + Lambda | Un handler por recurso (`/clients`, `/devices`, `/devices/{id}/track`…). La interfaz `ApiClient` (`src/api/types.ts`) es el contrato |
-| Datos maestros | DynamoDB (single-table) | `PK=CLIENT#id`, `SK=DEVICE#id / USER#id`; GSI por `providerId#externalId` para resolver un IMEI entrante |
-| Último estado | DynamoDB `device_state` | Una fila por equipo, se sobrescribe en cada reporte. El mapa en vivo lee solo de aquí (nunca del proveedor) |
-| Historial reciente | DynamoDB `positions` | `PK=deviceId#yyyy-mm-dd`, `SK=ts`, TTL 90 días. Consultas de recorrido de 1–7 días en milisegundos |
-| Historial largo / analítica | Firehose → S3 (Parquet, partición `client/device/fecha`) + Athena | Barato para años de datos; reportes de kilometraje, uso, etc. |
-| Ingesta pull | EventBridge Scheduler → Lambda | Cada N s consulta al proveedor. Para 芯跃 usar `getDeviceInfoPage` (20 equipos por llamada) |
-| Ingesta TCP | ECS Fargate (Spot) detrás de NLB | Único componente con contenedor; necesario para equipos que abren socket directo |
-| Tiempo real a la UI | API Gateway WebSocket o AppSync Events | Fase 2. En el MVP el mapa hace polling cada 5 s a `device_state` |
-| Mapas / geocodificación | Amazon Location Service | Teselas y dirección inversa con caché propia (no gastar la cuota del proveedor) |
-| Secretos | Secrets Manager | AppKey/AppSecret por proveedor y por cuenta (un cliente puede traer su propia cuenta) |
-| IaC | AWS CDK (TypeScript) | Mismo lenguaje que app y Lambdas |
-| Observabilidad | CloudWatch + alarmas sobre 429/503 del proveedor | La doc de 芯跃 pide monitorear `X-RateLimit-Remaining` |
+| **Estado (snapshot)** | EventBridge cada 1 min **por cuenta de proveedor** | `getSnapshots()` en lote: 芯跃 `getDeviceInfoPage` (20/pág.), iTracksense `GetCurrentVehicleInfoByDeviceIDs` (lotes de 100, o vacío = todos). Se escribe `device_state` y, si cambió la posición, un punto en `positions` |
+| **Tiempo real (polling acelerado)** | La UI abre la vista en vivo de un equipo → `POST /devices/{id}/live` crea un registro en `live_sessions` (expira en 2 min; la UI renueva cada 60 s) | Step Functions Express por cuenta de proveedor: bucle `Wait 5–10 s` → `getSnapshots()` **solo de los equipos con sesión activa**, en un lote. Termina solo cuando no quedan sesiones. La UI sigue leyendo `device_state` |
+| **Historial completo (backfill)** | Cada 15 min + pasada nocturna | El snapshot de 1 min pierde los puntos intermedios (los equipos reportan cada 10–30 s). Por equipo **que se movió** desde `sync_state.trackCursor`: 芯跃 `gpsTrackList` (≤31 d), iTracksense `GetHistoryVehicleInfoAdv` (tramos de 1 día). Dedupe por `(deviceId, gpsTime)`; avanza el cursor solo si la escritura fue exitosa |
+| **Alarmas** | Cada 1–5 min con cursor | 芯跃 `alarmist`, iTracksense `GetAlarmbyDeviceID` (acepta varios equipos) → `alarms` con dedupe por id. Además, **motor de reglas propio** sobre `positions` (exceso de velocidad, geocercas, sin reporte) para que las alarmas sean iguales en todos los fabricantes |
+| **Comandos / configuración** | Acción del usuario (síncrono vía API) | `commands` (`pending`) → `sendCommand()` → `sent` / `failed`. La respuesta del equipo se obtiene por polling (`getCommandResponses()`: iTracksense `GetDeviceSendMsgRecords`) durante unos minutos → `confirmed`. La configuración **deseada** vive en nuestra base y se marca `pending → applied` cuando el equipo confirma |
+| **Catálogo de equipos** | Diario / al conectar una cuenta | `listDevices()` para importar IMEIs nuevos, detectar equipos dados de baja y conciliar con nuestra tabla de dispositivos |
 
-> Se descarta Amazon Timestream for LiveAnalytics: AWS dejó de aceptar clientes nuevos.
-> DynamoDB + S3/Athena cubre el mismo caso con menos costo fijo.
+Proveedores **push** (webhooks) y **TCP** (GT06) no necesitan polling: entran por SQS/Kinesis
+al mismo normalizador y escriben en las mismas tablas. El seguimiento en vivo ya es en tiempo real.
+
+## Resiliencia
+
+- **Limitador por cuenta de proveedor** (token bucket en DynamoDB) configurado con
+  `ProviderInfo.limits` (QPS y cuotas diarias por endpoint). Prioridad: comandos > en vivo >
+  snapshot > alarmas > backfill. Si la cuota diaria se acerca al límite, el backfill se pospone.
+- **Circuit breaker por cuenta**: tras N fallos seguidos se pausa la ingesta de esa cuenta
+  (con reintentos espaciados) y se marca `provider_accounts.health = degraded`. La UI muestra
+  el dato almacenado con su antigüedad; nada se cae.
+- **Reintentos solo en lectura**. Los comandos **jamás** se reintentan solos (evita cortes de
+  motor duplicados); el usuario ve `failed` y decide.
+- **Token compartido**: para proveedores con sesión (iTracksense emite un token nuevo en cada
+  login), el token se cachea en `provider_accounts` y todas las Lambdas lo reutilizan
+  (`TokenStore` del adaptador). Relogin único ante "Token invalid".
+- **Idempotencia**: toda escritura de posiciones/alarmas es upsert con clave natural, así un
+  reintento o un solapamiento de ventanas no duplica datos.
+- **Observabilidad**: métricas por cuenta (latencia, errores, 429, antigüedad del último dato)
+  y alarma de CloudWatch si `device_state` de una cuenta deja de actualizarse.
+
+## Modelo de datos
+
+DynamoDB salvo indicación.
+
+| Tabla | Claves | Contenido |
+|---|---|---|
+| `provider_accounts` | `PK=ACCOUNT#id` | proveedor, cliente dueño (opcional: un cliente puede traer su cuenta), ARN del secreto en Secrets Manager, token cacheado y su vencimiento, `health`, límites efectivos |
+| `devices` (maestro) | `PK=CLIENT#id`, `SK=DEVICE#id`; GSI `providerId#externalId` | tagName, vehículo, reglas, `accountId` |
+| `device_state` | `PK=deviceId` | último snapshot; es lo que lee el mapa |
+| `positions` | `PK=deviceId#yyyy-mm-dd`, `SK=gpsTime` | TTL 90 días. Firehose → S3 Parquet (`client/device/fecha`) + Athena para el histórico largo |
+| `alarms` | `PK=deviceId`, `SK=ts#id`; GSI por cliente | origen (`provider` / `rules`), texto original del proveedor |
+| `commands` | `PK=deviceId`, `SK=createdAt#id` | key, params, payload, estado, respuesta, usuario |
+| `sync_state` | `PK=deviceId`, `SK=flujo` | cursores (`trackCursor`, `alarmCursor`), último error |
+| `live_sessions` | `PK=accountId`, `SK=deviceId` | `expiresAt` (TTL); la consulta el hot loop |
+
+## Escala y costo (estimación)
+
+Llamadas a proveedores por minuto, solo snapshot (el flujo dominante):
+
+| Equipos | 芯跃 (20 por llamada) | iTracksense (100 por llamada) |
+|---|---|---|
+| 1.000 | 50/min → 72.000/día | 10/min → 14.400/día |
+| 10.000 | 500/min (~8 QPS) → 720.000/día | 100/min → 144.000/día |
+
+- El backfill suma ~1 llamada por equipo **en movimiento** cada 15 min (≈ 30–50 % de la flota
+  en horario laboral). Con 芯跃 la cuota del plan de prueba (5.000/día) no alcanza ni para
+  100 equipos: **hay que contratar un plan con cuota acorde** antes de producción.
+- Escrituras en DynamoDB: 1.000 equipos con un punto cada 30 s ≈ 2,9 M escrituras/día; 10.000
+  ≈ 29 M/día. Para bajar costo, `positions` puede agrupar puntos (un ítem por equipo cada 5 min
+  con la lista de puntos), dividiendo las escrituras por ~10.
+- Lambdas: un ingestor por cuenta corre ~1 s por minuto; costo marginal frente a DynamoDB.
+- Costo fijo principal: NAT Gateway con IP fija (~US$35/mes) si algún proveedor exige IP en lista blanca.
 
 ## Agnosticismo de proveedor
 
 Todo lo específico de un fabricante vive en `src/core/providers/<proveedor>/`:
 
-- `info.ts`: capacidades, modelos, credenciales que pide y **catálogo de comandos**
-  (comando genérico `reboot`, `locate`, `report_interval`… → payload nativo).
-- `adapter.ts`: implementa `GpsProviderAdapter` (`src/core/providers/types.ts`) y traduce
-  al modelo canónico (`src/core/domain.ts`): WGS84, UTC, enums propios de alarmas y estado.
+- `info.ts`: capacidades, límites, modelos, credenciales que pide y **catálogo de comandos**
+  (comando genérico `locate`, `engine_cut`, `report_interval`… → payload nativo).
+- `adapter.ts`: implementa `GpsProviderAdapter` y traduce al modelo canónico.
+
+Contrato (`src/core/providers/types.ts`):
+
+| Método | Usado por | Notas |
+|---|---|---|
+| `getSnapshots(ids)` / `getSnapshot(id)` | Ingestor | En lote según `capabilities.snapshotBatchSize` |
+| `getTrack`, `getAlarms`, `getMileage` | Ingestor (backfill) | El adaptador parte los rangos según los límites del proveedor |
+| `listDevices` | Ingestor (catálogo) | |
+| `getAddress` / `reverseGeocode` | Ingestor | Preferir Amazon Location con caché propia |
+| `sendCommand(id, {key, params, payload})` | Command service | `key` permite que un proveedor use endpoints distintos por comando (iTracksense: corte de motor ≠ texto) |
+| `getCommandResponses` | Command service | Confirmación de que el equipo aplicó el comando |
 
 El resto (UI, API, almacenamiento, reglas) solo conoce el modelo canónico. Sumar un
-fabricante nuevo = un adaptador + registrarlo en `registry.ts`.
+fabricante = un adaptador + registrarlo en `registry.ts`. `src/core` es TypeScript puro
+(solo `fetch` + WebCrypto) para empaquetarlo tal cual en las Lambdas.
 
-`src/core` es TypeScript puro (solo `fetch` + WebCrypto) para empaquetarlo tal cual en las Lambdas.
+## Proveedores integrados
 
-## Notas sobre la API de 芯跃 (Corefly) v1.0.8
-
-Ya resuelto en `src/core/providers/corefly/adapter.ts`:
+### 芯跃 (Corefly) Open API v1.0.8 — `src/core/providers/corefly/`
 
 - Firma HMAC-SHA256 en Base64 sobre `X-Api-AppKey`, `X-Api-Body`, `X-Api-Nonce`,
   `X-Api-Timestamp` ordenados alfabéticamente.
 - Fechas en `yyyy-MM-dd HH:mm:ss` UTC+8 ↔ ISO UTC.
-- Coordenadas **BD09** → WGS84. ⚠️ Fuera de China la conversión BD09→GCJ02 igual desplaza
-  ~100–700 m; hay que **validar con un equipo real en Chile** si el proveedor aplica BD09
-  también fuera de China (flag `coordinatesAreBd09`).
+- Coordenadas **BD09** → WGS84. ⚠️ Fuera de China la conversión igual desplaza ~100–700 m:
+  **validar con un equipo real** si el proveedor aplica BD09 también fuera de China
+  (flag `coordinatesAreBd09`).
 - Partición de rangos: trayectos máx. 31 días, kilometraje y BMS máx. 7 días.
 - Reintento solo en `OPEN_API_QPS_EXCEEDED` / `QUOTA_SERVICE_UNAVAILABLE` con `Retry-After`
-  y nonce nuevo; **los comandos nunca se reintentan**.
+  y nonce nuevo.
+- Cuotas bajas en plan de prueba (5.000 `getDeviceInfo`/día, 300 geocodificaciones/día).
+- Lista blanca de IP: las Lambdas deben salir por IP fija (VPC + NAT con Elastic IP).
 
-Implicancias de diseño:
+### iTracksense OpenAPI — `src/core/providers/itracksense/`
 
-- **Cuotas**: plan de prueba = 5.000 `getDeviceInfo`/día. Un solo equipo consultado cada
-  30 s ya consume 2.880. Por eso la UI nunca llama al proveedor directo: un poller central
-  usa `getDeviceInfoPage` (20 por llamada; hay que pedir que la configuren en el plan) y
-  guarda el estado en DynamoDB.
-- **Historial propio**: guardando cada posición sondeada tenemos historial independiente del
-  proveedor (y de su límite de 31 días), y el mismo formato para todos los fabricantes.
-  Para recuperar huecos se puede usar `gpsTrackList` en un job nocturno.
-- **Geocodificación**: 300 llamadas/día en plan de prueba → usar Amazon Location + caché.
-- **IP whitelist**: las Lambdas que llaman al proveedor deben salir por IP fija
-  (VPC + NAT Gateway con Elastic IP), o un pequeño proxy. Es el principal costo fijo (~US$35/mes por NAT).
+- Login `POST /api/user/GetLoginToken {LoginName, PassWord}` → token de 180 días en el header
+  `Token`. **Cada login emite un token nuevo**: se cachea por cuenta y se comparte.
+- Respuestas `{Code, Data, ErrMsg}`; `Code 401` = token inválido (en algunos endpoints también
+  "parámetro inválido", por eso el relogin es uno solo).
+- Coordenadas WGS84 y horas UTC nativas (no hay conversión).
+- Batería, voltaje, señal GSM, satélites y movimiento vienen en texto libre (`StatusDes`):
+  `parseStatusDes()`. Tipos de alarma en texto libre: `mapAlarmType()` por palabras clave
+  (se guarda el texto original en `AlarmEvent.detail`).
+- Historial `GetHistoryVehicleInfoAdv` por un equipo; se consulta en tramos de 1 día
+  (`GPSFlag` impar = GPS, par = LBS/WiFi).
+- Comandos por endpoint: `SendQueryStatusCmd`, `SendQueryParamCmd`, `LockVehicleCmd`
+  (corte/restauración de motor), `SendTextCmd` (texto libre). Respuestas en `GetDeviceSendMsgRecords`.
+
+## Preguntas abiertas a los proveedores
+
+**iTracksense**
+1. ¿En qué huso interpreta `StartTime`/`EndTime`? (las respuestas son UTC; el adaptador asume UTC, configurable con `paramTzOffsetMin`).
+2. Rango máximo y cantidad máxima de puntos de `GetHistoryVehicleInfoAdv`.
+3. Catálogo completo de textos de `AlarmType` y si hay un código estable.
+4. Límites de QPS / cuotas diarias.
+5. ¿Generar un token nuevo invalida los anteriores?
+6. Sintaxis de `SendTextCmd` por modelo (LT32, MT06, MT200, LT01), p.ej. intervalo de reporte.
+
+**芯跃 (Corefly)**
+1. ¿Coordenadas BD09 también fuera de China?
+2. Cuotas y QPS del plan productivo; habilitar `getDeviceInfoPage` en el plan.
 
 ## Del demo a producción
 
 1. CDK: Cognito, DynamoDB, API Gateway, Lambdas, CloudFront.
 2. `HttpApi` en `src/api/` implementando `ApiClient` con `fetch` + JWT; cambiar `src/api/index.ts`.
 3. Mover la lógica de autorización de `MockApi` a un middleware en las Lambdas (filtrar siempre por `clientId` del token).
-4. Poller de 芯跃 con el adaptador real + credenciales en Secrets Manager.
-5. Pipeline de posiciones (DynamoDB + Firehose/S3) y motor de reglas (exceso de velocidad, geocercas).
+4. Ingestor por cuenta de proveedor (snapshot + backfill + alarmas) con los adaptadores reales y credenciales en Secrets Manager.
+5. Command service y `live_sessions` + hot loop.
+6. Pipeline de posiciones (DynamoDB + Firehose/S3) y motor de reglas (exceso de velocidad, geocercas).

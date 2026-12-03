@@ -7,7 +7,7 @@ import type { GpsProviderAdapter } from '@/core/providers/types'
 import { defaultSettingsFor, SEED_CLIENTS, SEED_DEVICES, SEED_USERS } from './seed'
 import { ApiError, type ApiClient, type FleetItem, type NewClient, type NewDevice, type NewUser } from './types'
 
-const STORE_KEY = 'emonk-gps-demo-v2'
+const STORE_KEY = 'emonk-gps-demo-v3'
 const SESSION_KEY = 'emonk-gps-session'
 
 interface Store {
@@ -287,7 +287,7 @@ export class MockApi implements ApiClient {
       createdBy: u.name,
     }
     try {
-      const r = await this.adapter(d).sendCommand(d.externalId, rec.rawPayload)
+      const r = await this.adapter(d).sendCommand(d.externalId, { key: commandKey, params, payload: rec.rawPayload })
       rec.status = r.ok ? 'sent' : 'failed'
       rec.response = r.message
     } catch (e) {

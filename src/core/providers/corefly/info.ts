@@ -13,7 +13,10 @@ export const COREFLY_INFO: ProviderInfo = {
     geocoding: true,
     deviceListing: true,
     maxTrackRangeDays: 31,
+    snapshotBatchSize: 20,
   },
+  // Cuota del plan de prueba; QPS y cuotas reales dependen del plan contratado (completar al firmar)
+  limits: { dailyQuota: { '/getLocationDesc': 300 } },
   credentialFields: [
     { key: 'baseUrl', label: 'URL base' },
     { key: 'appKey', label: 'AppKey' },

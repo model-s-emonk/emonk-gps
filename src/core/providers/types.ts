@@ -13,12 +13,25 @@ import type {
  * La plataforma solo habla con esta interfaz. Agregar un fabricante nuevo = escribir
  * un adaptador nuevo y registrarlo en `registry.ts`; el resto del sistema (UI, API,
  * almacenamiento) no cambia.
+ *
+ * Quién lo usa (ver docs/ARCHITECTURE.md → Ingesta):
+ * - Métodos de LECTURA (snapshots, track, alarmas, kilometraje, listado): solo el Ingestor,
+ *   que guarda todo en nuestra base. La UI y la API pública nunca los llaman directo.
+ * - Métodos de CONTROL (sendCommand, getCommandResponses): el Command service, en vivo.
  */
 export interface GpsProviderAdapter {
   readonly info: ProviderInfo
 
-  /** Estado más reciente del equipo (posición, batería, conectividad...) */
+  // ---------- Lectura (Ingestor) ----------
+
+  /** Estado más reciente de un equipo. Atajo de `getSnapshots`. */
   getSnapshot(externalId: string): Promise<DeviceSnapshot>
+
+  /**
+   * Estado de varios equipos en una sola pasada. El adaptador agrupa en lotes de
+   * `info.capabilities.snapshotBatchSize`. Los equipos sin datos se omiten del resultado.
+   */
+  getSnapshots?(externalIds: string[]): Promise<DeviceSnapshot[]>
 
   /** Recorrido histórico. El adaptador se encarga de partir rangos largos según los límites del proveedor */
   getTrack(externalId: string, range: TimeRange, opts?: { sources?: Position['source'][] }): Promise<Position[]>
@@ -31,13 +44,37 @@ export interface GpsProviderAdapter {
 
   getMileage?(externalId: string, range: TimeRange): Promise<number>
 
-  /** Traduce un comando genérico al formato del fabricante y lo envía */
-  sendCommand(externalId: string, payload: string): Promise<{ ok: boolean; message: string }>
-
   /** Listado de equipos de la cuenta en el proveedor (para importación masiva) */
   listDevices?(page: number, pageSize: number): Promise<Page<DeviceSnapshot & { externalId: string; name?: string }>>
 
   reverseGeocode?(lat: number, lng: number): Promise<string>
+
+  /** Dirección actual resuelta por el proveedor a partir del equipo (no de una coordenada) */
+  getAddress?(externalId: string): Promise<string>
+
+  // ---------- Control (Command service, en vivo) ----------
+
+  /**
+   * Envía un comando. `key` identifica el comando genérico (para proveedores que usan un
+   * endpoint distinto por comando) y `payload` es lo que generó `CommandDefinition.build`.
+   */
+  sendCommand(externalId: string, cmd: CommandRequest): Promise<{ ok: boolean; message: string }>
+
+  /** Mensajes enviados al equipo y sus respuestas, para confirmar que un comando se aplicó */
+  getCommandResponses?(externalId: string, since?: string): Promise<CommandResponse[]>
+}
+
+export interface CommandRequest {
+  key: string
+  params: Record<string, string | number>
+  payload: string
+}
+
+export interface CommandResponse {
+  id: string
+  direction: 'sent' | 'response'
+  body: string
+  ts: string
 }
 
 export interface ProviderInfo {
@@ -55,6 +92,16 @@ export interface ProviderInfo {
     deviceListing: boolean
     /** Rango máximo por consulta de historial (días) */
     maxTrackRangeDays?: number
+    /** Cuántos equipos acepta una consulta de estado en lote */
+    snapshotBatchSize?: number
+    /** El proveedor guarda las respuestas del equipo a los comandos */
+    commandResponses?: boolean
+  }
+  /** Límites conocidos de la API; el Ingestor los usa para su limitador por cuenta */
+  limits?: {
+    qps?: number
+    /** Llamadas diarias por endpoint (clave = ruta) */
+    dailyQuota?: Record<string, number>
   }
   commands: CommandDefinition[]
   /** Campos de credenciales que requiere la integración (se guardan en Secrets Manager) */

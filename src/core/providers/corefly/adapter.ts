@@ -11,7 +11,7 @@
  */
 import type { AlarmEvent, AlarmType, Connectivity, DeviceSnapshot, LocationSource, Page, Position, TimeRange } from '../../domain'
 import { bd09ToWgs84 } from '../../geo'
-import type { GpsProviderAdapter } from '../types'
+import type { CommandRequest, GpsProviderAdapter } from '../types'
 import { COREFLY_INFO } from './info'
 
 export interface CoreflyConfig {
@@ -203,6 +203,22 @@ export class CoreflyAdapter implements GpsProviderAdapter {
     return this.mapDeviceInfo(r.data, externalId)
   }
 
+  /**
+   * La API no acepta una lista de IMEIs: se recorre `getDeviceInfoPage` (20 por página)
+   * y se filtran los pedidos. Para cuentas grandes, el Ingestor debería usar directamente
+   * `listDevices` y guardar todo lo que devuelva.
+   */
+  async getSnapshots(externalIds: string[]): Promise<DeviceSnapshot[]> {
+    const wanted = new Set(externalIds)
+    const out: DeviceSnapshot[] = []
+    for (let page = 1; out.length < wanted.size; page++) {
+      const r = await this.listDevices(page, 20)
+      for (const d of r.items) if (wanted.has(d.externalId)) out.push(d)
+      if (page * 20 >= r.total || !r.items.length) break
+    }
+    return out
+  }
+
   /** Preferir este método para el polling masivo: 20 equipos por llamada en vez de 1. */
   async listDevices(pageNum: number, pageSize = 20) {
     const r = await this.post<any[]>('/getDeviceInfoPage', { pageNum, pageSize: Math.min(pageSize, 20) })
@@ -282,8 +298,8 @@ export class CoreflyAdapter implements GpsProviderAdapter {
   }
 
   /** Los comandos NO se reintentan automáticamente (ver doc: evitar control duplicado). */
-  async sendCommand(externalId: string, payload: string) {
-    const r = await this.post<string>('/sendCommand', { imei: externalId, content: payload }, { retry: false })
+  async sendCommand(externalId: string, cmd: CommandRequest) {
+    const r = await this.post<string>('/sendCommand', { imei: externalId, content: cmd.payload }, { retry: false })
     return { ok: true, message: r.data ?? r.msg }
   }
 

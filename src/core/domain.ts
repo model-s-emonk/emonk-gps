@@ -142,6 +142,8 @@ export interface AlarmEvent {
   lng?: number
   speedKmh?: number
   address?: string
+  /** Texto original del proveedor, útil cuando el tipo no se pudo mapear */
+  detail?: string
   acknowledged?: boolean
 }
 
