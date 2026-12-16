@@ -1,7 +1,7 @@
 import { Bell, Building2, Cpu, LogOut, Map, Plug, RotateCcw, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { api } from '@/api'
+import { api, isLocalServer } from '@/api'
 import { ROLE_LABELS } from '@/core/domain'
 import { useAuth } from './auth'
 import { SidebarBrand } from './components/ClientLogo'
@@ -51,9 +51,13 @@ export default function Layout({ children }: { children: ReactNode }) {
               </NavLink>
             ))}
         </nav>
-        <div className="hidden px-4 pb-3 text-[11px] leading-snug text-amber-300/80 md:block">
-          Demo con datos ficticios. Los nombres de empresas son solo de ejemplo y no representan una relación comercial.
-        </div>
+        {isLocalServer ? (
+          <div className="hidden px-4 pb-3 text-[11px] leading-snug text-sky-300/80 md:block">Entorno local · datos reales en PostgreSQL</div>
+        ) : (
+          <div className="hidden px-4 pb-3 text-[11px] leading-snug text-amber-300/80 md:block">
+            Demo con datos ficticios. Los nombres de empresas son solo de ejemplo y no representan una relación comercial.
+          </div>
+        )}
         <div className="hidden border-t border-white/10 p-4 md:block">
           <div className="text-sm font-medium text-white">{user?.name}</div>
           <div className="text-xs text-slate-400">{user && ROLE_LABELS[user.role]}</div>
@@ -61,6 +65,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             <button onClick={logout} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-brand-600/25 hover:text-white">
               <LogOut size={14} /> Salir
             </button>
+            {!isLocalServer && (
             <button
               onClick={async () => {
                 if (!confirm('¿Restaurar los datos de demostración? Se perderán los cambios.')) return
@@ -72,6 +77,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             >
               <RotateCcw size={14} /> Reset demo
             </button>
+            )}
           </div>
         </div>
       </aside>

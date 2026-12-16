@@ -212,18 +212,32 @@ Documentación: https://apidoc.18gps.net:4443/web/#/645048599
 | Entorno | Comando | Datos | Proveedores |
 |---|---|---|---|
 | Demo (GitHub Pages) | `npm run dev` / build | `localStorage` del navegador | Todos simulados |
-| **Local** | `npm run local` → http://localhost:5173 | `data/local-db.json` (fuera de git) | Reales los que tengan credenciales en `.env.local` (hoy 18GPS); el resto simulados |
+| **Local** | `npm run local` → http://localhost:5173 | **PostgreSQL** (`DB_*` en `.env.local`); sin `DB_HOST`, `data/local-db.json` | Reales los que tengan credenciales en `.env.local` (hoy 18GPS); el resto simulados |
 | Producción (AWS) | CDK | DynamoDB + S3 | Reales, vía Ingestor y Command service |
 
 El entorno local (`server/`) reutiliza las mismas reglas de negocio y permisos de `MockApi`
-con otro almacenamiento (`StoreBackend`) y adaptadores reales. Arranca con los clientes y
-usuarios de ejemplo y **sin equipos**: se registran los reales desde *Dispositivos →
-Registrar*, donde el admin de plataforma puede elegirlos de la cuenta del proveedor.
+con otro almacenamiento (`StoreBackend`) y adaptadores reales. **No carga datos de ejemplo**:
+arranca solo con el administrador de plataforma (`ADMIN_NAME` / `ADMIN_EMAIL`) y desde ahí se
+crean clientes, usuarios y equipos. "Restaurar datos de demo" está deshabilitado.
+
+### PostgreSQL local
+
+- `npm run db:migrate` aplica las migraciones de `server/db/migrations/` (registradas en
+  `schema_migrations`) y crea el administrador si no existe. `npm run local` hace lo mismo al
+  arrancar, así que basta con levantar el servidor.
+- Tablas: `clients`, `users`, `devices`, `commands` (lo que administra la app);
+  `provider_accounts` (token de sesión con cada proveedor, nunca la contraseña),
+  `device_state` (último estado de cada equipo de la cuenta del proveedor); `positions`,
+  `alarms` y `sync_state` quedan creadas para el Ingestor (backfill de historial y alarmas,
+  todavía se consultan en vivo al proveedor); `app_state` (sesión local, la reemplaza Cognito).
+- `server/db/pg.ts` carga los datos en memoria al arrancar y escribe cada cambio en una
+  transacción, solo las filas modificadas. Sirve para un único proceso local; en producción
+  las Lambdas consultan la base directamente.
+- Para un cambio de esquema: agregar `002_….sql` (nunca editar una migración ya aplicada).
+
 `server/cachedAdapter.ts` es un Ingestor mínimo: pide el estado de toda la cuenta como mucho
-cada 15 s, lo guarda en el JSON y, si el proveedor falla, sirve el último estado guardado.
-El JSON tiene la misma forma que tendrán las tablas (`clients`, `users`, `devices`,
-`commands`, `device_state`, `provider_accounts`), así que migrar a DynamoDB es cambiar el
-`StoreBackend`.
+cada 15 s, lo guarda en `device_state` y, si el proveedor falla, sirve el último estado
+guardado.
 
 ## Del demo a producción
 

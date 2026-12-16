@@ -1,6 +1,6 @@
 import { ArrowRight, MapPinned } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '@/api'
+import { api, isLocalServer } from '@/api'
 import { ROLE_LABELS } from '@/core/domain'
 import { useAuth } from '../auth'
 import { useAsync } from '../lib/useAsync'
@@ -23,7 +23,9 @@ export default function LoginPage() {
           </div>
         </div>
         <div className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Demo con datos ficticios. Los nombres de empresas se usan solo como ejemplo y no representan una relación comercial. Elige un usuario para entrar.
+          {isLocalServer
+            ? 'Entorno local: todavía sin contraseñas (llegan con Cognito). Elige un usuario para entrar.'
+            : 'Demo con datos ficticios. Los nombres de empresas se usan solo como ejemplo y no representan una relación comercial. Elige un usuario para entrar.'}
         </div>
         {users.loading ? (
           <Loading />

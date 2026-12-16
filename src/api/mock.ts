@@ -20,9 +20,9 @@ export interface Store {
 /** Dónde se guardan los datos: localStorage en la demo, un archivo JSON en el servidor local */
 export interface StoreBackend {
   loadStore(): Store | null
-  saveStore(s: Store): void
+  saveStore(s: Store): void | Promise<void>
   loadSession(): string | null
-  saveSession(userId: string | null): void
+  saveSession(userId: string | null): void | Promise<void>
 }
 
 export const localStorageBackend: StoreBackend = {
@@ -70,6 +70,8 @@ export interface MockApiOptions {
   adapterFor?: (providerId: string) => GpsProviderAdapter | undefined
   /** Latencia artificial (solo para que la demo se sienta real) */
   latency?: boolean
+  /** Permitir "Restaurar datos de demo" (no en entornos con datos reales) */
+  allowReset?: boolean
 }
 
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`
@@ -91,6 +93,7 @@ export class MockApi implements ApiClient {
   private readonly simulated = new Map<string, GpsProviderAdapter>(PROVIDERS.map((p) => [p.id, createSimulatedAdapter(p)]))
   private readonly adapterFor?: (providerId: string) => GpsProviderAdapter | undefined
   private readonly latency: boolean
+  private readonly allowReset: boolean
 
   constructor(opts: MockApiOptions = {}) {
     this.backend = opts.backend ?? localStorageBackend
@@ -99,14 +102,15 @@ export class MockApi implements ApiClient {
     this.session = this.backend.loadSession()
     this.adapterFor = opts.adapterFor
     this.latency = opts.latency ?? true
+    this.allowReset = opts.allowReset ?? true
   }
 
   private delay(ms = 120) {
     return this.latency ? new Promise((r) => setTimeout(r, ms + Math.random() * 120)) : Promise.resolve()
   }
 
-  private save() {
-    this.backend.saveStore(this.store)
+  private async save() {
+    await this.backend.saveStore(this.store)
   }
 
   private currentUser(): User {
@@ -153,12 +157,12 @@ export class MockApi implements ApiClient {
     const u = this.store.users.find((x) => x.id === userId && x.active)
     if (!u) throw new ApiError('Usuario no válido', 401)
     this.session = u.id
-    this.backend.saveSession(u.id)
+    await this.backend.saveSession(u.id)
     return u
   }
   async logout() {
     this.session = null
-    this.backend.saveSession(null)
+    await this.backend.saveSession(null)
   }
   async me() {
     return this.store.users.find((x) => x.id === this.session) ?? null
@@ -182,7 +186,7 @@ export class MockApi implements ApiClient {
     if (!input.name.trim()) throw new ApiError('El nombre es obligatorio')
     const c: Client = { ...input, id: uid('cli'), active: true, createdAt: new Date().toISOString() }
     this.store.clients.push(c)
-    this.save()
+    await this.save()
     return c
   }
   async updateClient(id: string, patch: Partial<Client>) {
@@ -190,7 +194,7 @@ export class MockApi implements ApiClient {
     this.assertAdmin()
     const c = await this.getClient(id)
     Object.assign(c, patch, { id: c.id })
-    this.save()
+    await this.save()
     return c
   }
 
@@ -212,7 +216,7 @@ export class MockApi implements ApiClient {
     if (this.store.users.some((x) => x.email.toLowerCase() === input.email.toLowerCase())) throw new ApiError('Ya existe un usuario con ese email')
     const nu: User = { ...input, id: uid('usr'), active: true, createdAt: new Date().toISOString() }
     this.store.users.push(nu)
-    this.save()
+    await this.save()
     return nu
   }
   async updateUser(id: string, patch: Partial<User>) {
@@ -223,7 +227,7 @@ export class MockApi implements ApiClient {
     const { id: _i, clientId: _c, ...safe } = patch
     if (me.role !== 'platform_admin') delete safe.role
     Object.assign(target, safe)
-    this.save()
+    await this.save()
     return target
   }
 
@@ -258,7 +262,7 @@ export class MockApi implements ApiClient {
       createdAt: new Date().toISOString(),
     }
     this.store.devices.push(d)
-    this.save()
+    await this.save()
     return d
   }
   async updateDevice(id: string, patch: Partial<Device>) {
@@ -267,7 +271,7 @@ export class MockApi implements ApiClient {
     const { id: _i, externalId: _e, providerId: _p, ...safe } = patch
     if (this.currentUser().role !== 'platform_admin') delete safe.clientId
     Object.assign(d, safe)
-    this.save()
+    await this.save()
     return d
   }
   async deleteDevice(id: string) {
@@ -275,7 +279,7 @@ export class MockApi implements ApiClient {
     const d = this.deviceOrThrow(id)
     if (this.currentUser().role === 'client_user') throw new ApiError('Sin permisos', 403)
     this.store.devices = this.store.devices.filter((x) => x.id !== d.id)
-    this.save()
+    await this.save()
   }
 
   // ---- Telemetría ----
@@ -370,7 +374,7 @@ export class MockApi implements ApiClient {
       rec.response = (e as Error).message
     }
     this.store.commands.push(rec)
-    this.save()
+    await this.save()
     return rec
   }
 
@@ -380,7 +384,8 @@ export class MockApi implements ApiClient {
   }
 
   async resetDemo() {
+    if (!this.allowReset) throw new ApiError('Restaurar datos de demo no está disponible en este entorno', 403)
     this.store = this.seed()
-    this.save()
+    await this.save()
   }
 }

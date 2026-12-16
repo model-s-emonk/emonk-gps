@@ -1,6 +1,7 @@
 /**
- * Servidor local: la app + una API que guarda todo en data/local-db.json y habla con la
- * API REAL de los proveedores configurados en .env.local (hoy: 18GPS).
+ * Servidor local: la app + una API que guarda todo en PostgreSQL (o en data/local-db.json si
+ * no hay base configurada) y habla con la API REAL de los proveedores configurados en
+ * .env.local (hoy: 18GPS).
  *
  *   npm run local      →  http://localhost:5173
  *
@@ -10,15 +11,15 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createViteServer } from 'vite'
 import { MockApi, type Store } from '../src/api/mock'
-import { SEED_CLIENTS, SEED_USERS } from '../src/api/seed'
 import { API_METHODS, ApiError } from '../src/api/types'
 import { Gps18Adapter, type Gps18Session } from '../src/core/providers/gps18/adapter'
 import type { GpsProviderAdapter } from '../src/core/providers/types'
 import { withSnapshotCache } from './cachedAdapter'
+import { ensureAdmin, migrate, PgPersistence, poolFromEnv } from './db/pg'
 import { JsonFile } from './jsonStore'
+import type { Persistence } from './persistence'
 
 const PORT = Number(process.env.PORT ?? 5173)
-const DB_PATH = process.env.DB_PATH ?? 'data/local-db.json'
 const ENV_FILE = process.env.ENV_FILE ?? '.env.local'
 
 try {
@@ -27,7 +28,32 @@ try {
   console.warn(`⚠️  No hay ${ENV_FILE}: todos los proveedores quedan simulados.`)
 }
 
-const db = new JsonFile(DB_PATH)
+const ADMIN = { name: process.env.ADMIN_NAME ?? 'Admin Emonk', email: process.env.ADMIN_EMAIL ?? 'admin@emonk.cl' }
+
+/** Sin datos de ejemplo: solo el administrador de plataforma */
+const emptySeed = (): Store => ({
+  clients: [],
+  users: [{ id: 'usr_admin', clientId: null, name: ADMIN.name, email: ADMIN.email, role: 'platform_admin', active: true, createdAt: new Date().toISOString() }],
+  devices: [],
+  commands: [],
+})
+
+// ---------- Base de datos ----------
+let db: Persistence
+if (process.env.DB_HOST) {
+  const pool = poolFromEnv()
+  const label = `PostgreSQL ${process.env.DB_HOST}:${process.env.DB_PORT ?? 5432}/${process.env.DB_DATABASE}`
+  try {
+    await migrate(pool)
+    await ensureAdmin(pool, ADMIN)
+    db = await PgPersistence.open(pool, label)
+  } catch (e) {
+    console.error(`✗ No pude conectar a ${label}: ${(e as Error).message}`)
+    process.exit(1)
+  }
+} else {
+  db = new JsonFile(process.env.DB_PATH ?? 'data/local-db.json')
+}
 
 // ---------- Proveedores reales ----------
 const real = new Map<string, GpsProviderAdapter>()
@@ -38,25 +64,12 @@ if (process.env.GPS18_LOGIN && process.env.GPS18_PASSWORD) {
     password: process.env.GPS18_PASSWORD,
     apiKey: process.env.GPS18_API_KEY || undefined,
     unitId: process.env.GPS18_UNIT_ID || undefined,
-    sessionStore: {
-      get: async () => db.data.providerSessions.gps18 as Gps18Session | undefined,
-      set: async (s) => {
-        db.data.providerSessions.gps18 = s
-        db.save()
-      },
-      clear: async () => {
-        delete db.data.providerSessions.gps18
-        db.save()
-      },
-    },
+    sessionStore: db.providerSession<Gps18Session>('gps18'),
   })
   real.set('gps18', withSnapshotCache(gps18, db))
 }
 
-/** Arranca con los clientes y usuarios de la demo pero SIN equipos: se registran los reales */
-const localSeed = (): Store => structuredClone({ clients: SEED_CLIENTS, users: SEED_USERS, devices: [], commands: [] })
-
-const api = new MockApi({ backend: db.backend(), seed: localSeed, adapterFor: (id) => real.get(id), latency: false })
+const api = new MockApi({ backend: db.backend(), seed: emptySeed, adapterFor: (id) => real.get(id), latency: false, allowReset: false })
 
 // ---------- API RPC ----------
 const allowed = new Set<string>(API_METHODS)
@@ -75,7 +88,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 async function handleApi(req: IncomingMessage, res: ServerResponse) {
   if (req.url === '/api/health') {
-    return send(res, 200, { ok: true, providers: [...real.keys()], db: DB_PATH })
+    return send(res, 200, { ok: true, providers: [...real.keys()], db: db.description })
   }
   if (req.url !== '/api/rpc' || req.method !== 'POST') return send(res, 404, { error: 'No encontrado' })
   let method = '?'
@@ -107,6 +120,14 @@ http.on('request', (req, res) => {
 })
 http.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🚀 Emonk GPS local en http://localhost:${PORT}`)
-  console.log(`   Base de datos: ${DB_PATH}`)
+  console.log(`   Base de datos: ${db.description}`)
   console.log(`   Proveedores reales: ${real.size ? [...real.keys()].join(', ') : 'ninguno (revisá .env.local)'}; el resto, simulados\n`)
 })
+
+// Terminar las escrituras pendientes antes de salir (Ctrl+C)
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(sig, async () => {
+    await db.close?.().catch(() => undefined)
+    process.exit(0)
+  })
+}
