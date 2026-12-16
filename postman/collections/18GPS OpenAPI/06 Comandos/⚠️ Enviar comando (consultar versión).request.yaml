@@ -1,0 +1,30 @@
+$kind: http-request
+description: "**Envía un comando al GPS real.** Por defecto `GETVERSION`, que solo consulta la versión. Si el equipo está desconectado queda en cola (`USER_LEAVE`). Guarda `cmdNo` para consultar el resultado."
+url: "{{baseUrl}}/GetDataService.aspx?method=SendCommands&macid={{imei}}&mds={{mds}}&cmd=GETVERSION&param=&pwd="
+method: GET
+queryParams:
+  - key: method
+    value: SendCommands
+  - key: macid
+    value: "{{imei}}"
+  - key: mds
+    value: "{{mds}}"
+  - key: cmd
+    value: GETVERSION
+    description: SAFEON / SAFEOFF / GETVERSION / PASSTHROUGH
+  - key: param
+    value: ""
+    description: "Para PASSTHROUGH: 0,texto (texto) o 1,hex"
+  - key: pwd
+    value: ""
+    description: Contraseña del equipo, si tiene
+scripts:
+  - type: afterResponse
+    code: |-
+      const j = pm.response.json();
+      const r = (j.data || [])[0] || {};
+      console.log('ReturnMsg:', r.ReturnMsg, '· CmdNo:', r.CmdNo);
+      pm.test('Comando aceptado o en cola', () => pm.expect(['SEND_SUCCESS', 'SEND_OK', 'USER_LEAVE', 'Not Online']).to.include(r.ReturnMsg));
+      if (r.CmdNo) pm.environment.set('cmdNo', r.CmdNo);
+    language: text/javascript
+order: 2000

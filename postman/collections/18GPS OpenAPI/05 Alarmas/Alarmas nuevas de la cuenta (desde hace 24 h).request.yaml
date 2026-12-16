@@ -1,0 +1,17 @@
+$kind: http-request
+description: Alarmas posteriores a `max_time` de todos los equipos de la cuenta. Es el método para consultar alarmas nuevas periódicamente.
+url: "{{baseUrl}}/GetDataService.aspx?method=queryLocalAlarmInfoUtc&mds={{mds}}&school_id={{accountId}}&type=custom&max_time={{from24h}}"
+method: GET
+queryParams:
+  - key: method
+    value: queryLocalAlarmInfoUtc
+  - key: mds
+    value: "{{mds}}"
+  - key: school_id
+    value: "{{accountId}}"
+  - key: type
+    value: custom
+  - key: max_time
+    value: "{{from24h}}"
+    description: "Cursor: hora (ms UTC) de la última alarma ya leída"
+order: 2000

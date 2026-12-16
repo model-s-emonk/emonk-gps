@@ -1,0 +1,23 @@
+$kind: http-request
+description: Última posición de varios equipos por IMEI.
+url: "{{baseUrl}}/GetDataService.aspx?method=GetGpsInfoByMacsUtc&mapType=&mds={{mds}}&option=en&macids={{imei}}&transl=true&id={{accountId}}"
+method: GET
+queryParams:
+  - key: method
+    value: GetGpsInfoByMacsUtc
+  - key: mapType
+    value: ""
+    description: Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos.
+  - key: mds
+    value: "{{mds}}"
+  - key: option
+    value: en
+  - key: macids
+    value: "{{imei}}"
+    description: IMEIs separados por coma (hasta 2.000)
+  - key: transl
+    value: "true"
+  - key: id
+    value: "{{accountId}}"
+    description: Cuenta dueña de los equipos
+order: 4000

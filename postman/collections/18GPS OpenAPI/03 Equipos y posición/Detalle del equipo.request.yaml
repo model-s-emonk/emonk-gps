@@ -1,0 +1,13 @@
+$kind: http-request
+description: "Ficha del equipo: modelo, versión de firmware, patente, SIM, activación y vencimiento."
+url: "{{baseUrl}}/GetDataService.aspx?method=loadUser&user_id={{deviceUserId}}&mds={{mds}}"
+method: GET
+queryParams:
+  - key: method
+    value: loadUser
+  - key: user_id
+    value: "{{deviceUserId}}"
+    description: ID interno del equipo (no el IMEI)
+  - key: mds
+    value: "{{mds}}"
+order: 2000

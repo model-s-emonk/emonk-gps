@@ -1,0 +1,13 @@
+$kind: http-request
+description: Unidades (subcuentas) debajo de la cuenta, con cantidad de equipos.
+url: "{{baseUrl}}/GetDataService.aspx?method=GetCustomTreeById&mds={{mds}}&id={{accountId}}"
+method: GET
+queryParams:
+  - key: method
+    value: GetCustomTreeById
+  - key: mds
+    value: "{{mds}}"
+  - key: id
+    value: "{{accountId}}"
+    description: ID de la unidad; por defecto la de la cuenta
+order: 2000

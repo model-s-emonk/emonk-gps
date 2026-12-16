@@ -1,0 +1,35 @@
+$kind: http-request
+description: "Inicia sesión y guarda `mds` (token) y `accountId` en el entorno. No hace falta ejecutarlo a mano: el script de la colección inicia sesión solo cuando falta el token."
+url: "{{baseUrl}}/GetDataService.aspx?method=loginSystem&LoginName={{loginName}}&LoginPassword={{password}}&LoginType={{loginType}}&language=en&apply=APP&ISMD5=0&ApiKey={{apiKey}}"
+method: GET
+queryParams:
+  - key: method
+    value: loginSystem
+  - key: LoginName
+    value: "{{loginName}}"
+  - key: LoginPassword
+    value: "{{password}}"
+  - key: LoginType
+    value: "{{loginType}}"
+    description: ENTERPRISE = cuenta de empresa, USER = login con un equipo
+  - key: language
+    value: en
+  - key: apply
+    value: APP
+  - key: ISMD5
+    value: "0"
+    description: 1 = la contraseña va en MD5 mayúsculas
+  - key: ApiKey
+    value: "{{apiKey}}"
+    description: Opcional
+scripts:
+  - type: afterResponse
+    code: |-
+      const j = pm.response.json();
+      pm.test('Login OK', () => pm.expect(j.mds, j.msg || j.errorDescribe).to.be.a('string').and.not.empty);
+      if (j.mds) {
+        pm.environment.set('mds', j.mds);
+        pm.environment.set('accountId', j.id);
+      }
+    language: text/javascript
+order: 1000

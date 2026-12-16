@@ -1,0 +1,35 @@
+$kind: http-request
+description: "Hasta 1.000 puntos por página. Cada punto: `lng,lat,ts,velocidad,rumbo,bool#…$value#…`. Para la página siguiente usar `from` = ts del último punto. Límite: 30 llamadas/min."
+url: "{{baseUrl}}/GetDataService.aspx?method=getHistoryMByMUtcNew&mds={{mds}}&macid={{imei}}&mapType=&from={{from1h}}&to={{nowMs}}&playLBS=true"
+method: GET
+queryParams:
+  - key: method
+    value: getHistoryMByMUtcNew
+  - key: mds
+    value: "{{mds}}"
+  - key: macid
+    value: "{{imei}}"
+  - key: mapType
+    value: ""
+    description: Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos.
+  - key: from
+    value: "{{from1h}}"
+    description: ms UTC; el script de la colección calcula from1h / from24h / nowMs
+  - key: to
+    value: "{{nowMs}}"
+    description: ms UTC
+  - key: playLBS
+    value: "true"
+    description: Incluir puntos por antenas
+scripts:
+  - type: afterResponse
+    code: |-
+      const j = pm.response.json();
+      const pts = (j.data || []).map(p => p.Point.split(','));
+      pm.test(`${pts.length} puntos (máx. 1000 por página)`, () => pm.expect(pts).to.be.an('array'));
+      if (pts.length) {
+        console.log('Primero', new Date(Number(pts[0][2])).toISOString(), '· Último', new Date(Number(pts[pts.length - 1][2])).toISOString());
+        if (pts.length === 1000) console.warn('Página llena: pedí la siguiente con from = ts del último punto');
+      }
+    language: text/javascript
+order: 1000

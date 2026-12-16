@@ -1,0 +1,10 @@
+$kind: http-request
+description: Últimos comandos enviados al equipo y sus respuestas. Solo lectura.
+url: "{{baseUrl}}/GetDataService.aspx?method=GetSendCmdList&mds={{mds}}&macid={{imei}}&count=20"
+method: GET
+queryParams:
+  method: GetSendCmdList
+  mds: "{{mds}}"
+  macid: "{{imei}}"
+  count: "20"
+order: 1000

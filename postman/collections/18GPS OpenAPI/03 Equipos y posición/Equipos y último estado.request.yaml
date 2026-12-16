@@ -1,0 +1,47 @@
+$kind: http-request
+description: 'Todos los equipos de la unidad (hasta 2.500) con su último estado, en una sola llamada. Respuesta "key + records": `key` dice en qué posición viene cada campo. El script muestra una tabla (pestaña Visualize) y elige un equipo de prueba (`imei`, `deviceUserId`). En línea = último latido hace menos de 25 min.'
+url: "{{baseUrl}}/GetDataService.aspx?method=getDeviceListByCustomId&mds={{mds}}&id={{accountId}}&mapType="
+method: GET
+queryParams:
+  - key: method
+    value: getDeviceListByCustomId
+  - key: mds
+    value: "{{mds}}"
+  - key: id
+    value: "{{accountId}}"
+    description: ID de la unidad
+  - key: mapType
+    value: ""
+    description: Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos.
+scripts:
+  - type: afterResponse
+    code: |-
+      // Convierte key + records en objetos y elige un equipo de prueba
+      const j = pm.response.json();
+      const block = (j.data || [])[0] || { key: {}, records: [] };
+      const fields = Object.entries(block.key).sort((a, b) => a[1] - b[1]).map(([k]) => k);
+      const rows = block.records.map(r => Object.fromEntries(fields.map((f, i) => [f, r[i]])));
+      const now = Date.now();
+      const summary = rows.map(r => ({
+        IMEI: r.sim_id,
+        nombre: r.user_name,
+        patente: r.plateNumber,
+        modelo: r.product_type,
+        enLinea: now - Number(r.heart_time) < 25 * 60e3,
+        ultimaPosicion: r.datetime ? new Date(Number(r.datetime)).toISOString() : null,
+        lat: r.weidu, lng: r.jingdu, kmh: r.su
+      }));
+      summary.forEach(r => console.log(r.IMEI, r.nombre, r.patente || '', r.enLinea ? 'en línea' : 'desconectado', r.ultimaPosicion));
+      pm.test(`${rows.length} equipos en la cuenta`, () => pm.expect(rows).to.be.an('array'));
+      const pick = rows.find(r => r.sim_id === pm.environment.get('imei')) || rows.find(r => Number(r.weidu)) || rows[0];
+      if (pick) {
+        pm.environment.set('imei', pick.sim_id);
+        pm.environment.set('deviceUserId', pick.user_id);
+        console.log('Equipo de prueba:', pick.user_name, pick.sim_id);
+      }
+      pm.visualizer.set(`<table border=1 cellpadding=4 style="border-collapse:collapse;font:12px sans-serif">
+      <tr>{{#each cols}}<th>{{this}}</th>{{/each}}</tr>
+      {{#each rows}}<tr>{{#each this}}<td>{{this}}</td>{{/each}}</tr>{{/each}}</table>`,
+        { cols: Object.keys(summary[0] || {}), rows: summary.map(Object.values) });
+    language: text/javascript
+order: 1000

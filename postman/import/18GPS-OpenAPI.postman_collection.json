@@ -1,0 +1,896 @@
+{
+  "info": {
+    "name": "18GPS OpenAPI",
+    "description": "Colección para probar la API de 18GPS (https://apidoc.18gps.net:4443/web/#/645048599).\n\n1. Importá también el entorno **18GPS** y completá `loginName` y `password` (y `apiKey` si tenés).\n2. Ejecutá **03 → Equipos y último estado**: inicia sesión solo y elige un equipo de prueba.\n3. El resto de las llamadas usan ese equipo (`imei`, `deviceUserId`).\n\nTodas las llamadas son GET a `GetDataService.aspx?method=…`. Límites: 60 llamadas/min por cuenta, historial 30/min. Solo la carpeta **06 Comandos → Enviar comando** actúa sobre el equipo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 18GPS: login automático y rangos de tiempo.",
+          "// Si no hay token (mds) en el entorno, inicia sesión con loginName/password y lo guarda.",
+          "const isLogin = pm.request.url.query.get('method') === 'loginSystem';",
+          "",
+          "// Rangos en ms UTC para historial y alarmas",
+          "const now = Date.now();",
+          "pm.variables.set('nowMs', String(now));",
+          "pm.variables.set('from1h', String(now - 3600e3));",
+          "pm.variables.set('from24h', String(now - 24 * 3600e3));",
+          "",
+          "if (!isLogin && !pm.environment.get('mds')) {",
+          "  const base = pm.environment.get('baseUrl') || pm.collectionVariables.get('baseUrl');",
+          "  const q = {",
+          "    method: 'loginSystem',",
+          "    LoginName: pm.environment.get('loginName'),",
+          "    LoginPassword: pm.environment.get('password'),",
+          "    LoginType: pm.environment.get('loginType') || 'ENTERPRISE',",
+          "    language: 'en',",
+          "    apply: 'APP',",
+          "    ISMD5: '0',",
+          "    ApiKey: pm.environment.get('apiKey') || ''",
+          "  };",
+          "  if (!q.LoginName || !q.LoginPassword) throw new Error('Completá loginName y password en el entorno \"18GPS\"');",
+          "  const url = base + '/GetDataService.aspx?' + Object.entries(q).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');",
+          "  pm.sendRequest(url, (err, res) => {",
+          "    if (err) return console.error('Login 18GPS falló', err);",
+          "    const j = res.json();",
+          "    if (String(j.errorCode) !== '200' || !j.mds) return console.error('Login 18GPS rechazado', j.errorCode, j.msg || j.errorDescribe);",
+          "    pm.environment.set('mds', j.mds);",
+          "    pm.environment.set('accountId', j.id);",
+          "    console.log('18GPS: sesión iniciada, cuenta', j.id);",
+          "  });",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Validaciones comunes a todas las llamadas",
+          "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+          "let j;",
+          "try { j = pm.response.json(); } catch (e) { j = undefined; }",
+          "pm.test('Respuesta JSON', () => pm.expect(j, 'la respuesta no es JSON').to.be.an('object'));",
+          "if (j && String(j.errorCode) === '403') {",
+          "  pm.environment.unset('mds');",
+          "  console.warn('Token vencido (403): se borró mds. Volvé a ejecutar y se inicia sesión de nuevo.');",
+          "}",
+          "if (j && j.errorCode !== undefined) {",
+          "  pm.test('errorCode 200', () => pm.expect(String(j.errorCode), j.errorDescribe || j.msg || '').to.eql('200'));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "alarmTypes",
+      "value": "0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149",
+      "description": "Todos los códigos de alarma (0–149)"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Sesión",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=loginSystem&LoginName={{loginName}}&LoginPassword={{password}}&LoginType={{loginType}}&language=en&apply=APP&ISMD5=0&ApiKey={{apiKey}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "loginSystem"
+                },
+                {
+                  "key": "LoginName",
+                  "value": "{{loginName}}"
+                },
+                {
+                  "key": "LoginPassword",
+                  "value": "{{password}}"
+                },
+                {
+                  "key": "LoginType",
+                  "value": "{{loginType}}",
+                  "description": "ENTERPRISE = cuenta de empresa, USER = login con un equipo"
+                },
+                {
+                  "key": "language",
+                  "value": "en"
+                },
+                {
+                  "key": "apply",
+                  "value": "APP"
+                },
+                {
+                  "key": "ISMD5",
+                  "value": "0",
+                  "description": "1 = la contraseña va en MD5 mayúsculas"
+                },
+                {
+                  "key": "ApiKey",
+                  "value": "{{apiKey}}",
+                  "description": "Opcional"
+                }
+              ]
+            },
+            "description": "Inicia sesión y guarda `mds` (token) y `accountId` en el entorno. No hace falta ejecutarlo a mano: el script de la colección inicia sesión solo cuando falta el token."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Login OK', () => pm.expect(j.mds, j.msg || j.errorDescribe).to.be.a('string').and.not.empty);",
+                  "if (j.mds) {",
+                  "  pm.environment.set('mds', j.mds);",
+                  "  pm.environment.set('accountId', j.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refrescar token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=RefreshMds&mds={{mds}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "RefreshMds"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                }
+              ]
+            },
+            "description": "Renueva el token actual. Máximo una vez por minuto."
+          }
+        },
+        {
+          "name": "Cerrar sesión",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=LoginOut&mds={{mds}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "LoginOut"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                }
+              ]
+            },
+            "description": "Invalida el token. Después borrá `mds` del entorno."
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Cuenta",
+      "item": [
+        {
+          "name": "Datos de la cuenta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=getEnterpriseByID&id={{accountId}}&mds={{mds}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "getEnterpriseByID"
+                },
+                {
+                  "key": "id",
+                  "value": "{{accountId}}"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                }
+              ]
+            },
+            "description": "Datos de la empresa con la que se inició sesión."
+          }
+        },
+        {
+          "name": "Subcuentas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=GetCustomTreeById&mds={{mds}}&id={{accountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "GetCustomTreeById"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "id",
+                  "value": "{{accountId}}",
+                  "description": "ID de la unidad; por defecto la de la cuenta"
+                }
+              ]
+            },
+            "description": "Unidades (subcuentas) debajo de la cuenta, con cantidad de equipos."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Equipos y posición",
+      "item": [
+        {
+          "name": "Equipos y último estado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=getDeviceListByCustomId&mds={{mds}}&id={{accountId}}&mapType=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "getDeviceListByCustomId"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "id",
+                  "value": "{{accountId}}",
+                  "description": "ID de la unidad"
+                },
+                {
+                  "key": "mapType",
+                  "value": "",
+                  "description": "Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos."
+                }
+              ]
+            },
+            "description": "Todos los equipos de la unidad (hasta 2.500) con su último estado, en una sola llamada. Respuesta \"key + records\": `key` dice en qué posición viene cada campo. El script muestra una tabla (pestaña Visualize) y elige un equipo de prueba (`imei`, `deviceUserId`). En línea = último latido hace menos de 25 min."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Convierte key + records en objetos y elige un equipo de prueba",
+                  "const j = pm.response.json();",
+                  "const block = (j.data || [])[0] || { key: {}, records: [] };",
+                  "const fields = Object.entries(block.key).sort((a, b) => a[1] - b[1]).map(([k]) => k);",
+                  "const rows = block.records.map(r => Object.fromEntries(fields.map((f, i) => [f, r[i]])));",
+                  "const now = Date.now();",
+                  "const summary = rows.map(r => ({",
+                  "  IMEI: r.sim_id,",
+                  "  nombre: r.user_name,",
+                  "  patente: r.plateNumber,",
+                  "  modelo: r.product_type,",
+                  "  enLinea: now - Number(r.heart_time) < 25 * 60e3,",
+                  "  ultimaPosicion: r.datetime ? new Date(Number(r.datetime)).toISOString() : null,",
+                  "  lat: r.weidu, lng: r.jingdu, kmh: r.su",
+                  "}));",
+                  "summary.forEach(r => console.log(r.IMEI, r.nombre, r.patente || '', r.enLinea ? 'en línea' : 'desconectado', r.ultimaPosicion));",
+                  "pm.test(`${rows.length} equipos en la cuenta`, () => pm.expect(rows).to.be.an('array'));",
+                  "const pick = rows.find(r => r.sim_id === pm.environment.get('imei')) || rows.find(r => Number(r.weidu)) || rows[0];",
+                  "if (pick) {",
+                  "  pm.environment.set('imei', pick.sim_id);",
+                  "  pm.environment.set('deviceUserId', pick.user_id);",
+                  "  console.log('Equipo de prueba:', pick.user_name, pick.sim_id);",
+                  "}",
+                  "pm.visualizer.set(`<table border=1 cellpadding=4 style=\"border-collapse:collapse;font:12px sans-serif\">",
+                  "<tr>{{#each cols}}<th>{{this}}</th>{{/each}}</tr>",
+                  "{{#each rows}}<tr>{{#each this}}<td>{{this}}</td>{{/each}}</tr>{{/each}}</table>`,",
+                  "  { cols: Object.keys(summary[0] || {}), rows: summary.map(Object.values) });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detalle del equipo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=loadUser&user_id={{deviceUserId}}&mds={{mds}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "loadUser"
+                },
+                {
+                  "key": "user_id",
+                  "value": "{{deviceUserId}}",
+                  "description": "ID interno del equipo (no el IMEI)"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                }
+              ]
+            },
+            "description": "Ficha del equipo: modelo, versión de firmware, patente, SIM, activación y vencimiento."
+          }
+        },
+        {
+          "name": "Última posición (un equipo)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=getUserAndGpsInfoByIDsUtcNew&mapType=&mds={{mds}}&option=en&user_id={{deviceUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "getUserAndGpsInfoByIDsUtcNew"
+                },
+                {
+                  "key": "mapType",
+                  "value": "",
+                  "description": "Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos."
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "option",
+                  "value": "en",
+                  "description": "Idioma"
+                },
+                {
+                  "key": "user_id",
+                  "value": "{{deviceUserId}}"
+                }
+              ]
+            },
+            "description": "Última posición de un equipo por su ID interno."
+          }
+        },
+        {
+          "name": "Última posición (varios por IMEI)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=GetGpsInfoByMacsUtc&mapType=&mds={{mds}}&option=en&macids={{imei}}&transl=true&id={{accountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "GetGpsInfoByMacsUtc"
+                },
+                {
+                  "key": "mapType",
+                  "value": "",
+                  "description": "Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos."
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "option",
+                  "value": "en"
+                },
+                {
+                  "key": "macids",
+                  "value": "{{imei}}",
+                  "description": "IMEIs separados por coma (hasta 2.000)"
+                },
+                {
+                  "key": "transl",
+                  "value": "true"
+                },
+                {
+                  "key": "id",
+                  "value": "{{accountId}}",
+                  "description": "Cuenta dueña de los equipos"
+                }
+              ]
+            },
+            "description": "Última posición de varios equipos por IMEI."
+          }
+        },
+        {
+          "name": "Funciones avanzadas (LBS / WiFi)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=GetAdvancedFunctionInfo&mds={{mds}}&userid={{deviceUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "GetAdvancedFunctionInfo"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "userid",
+                  "value": "{{deviceUserId}}"
+                }
+              ]
+            },
+            "description": "Indica si el equipo tiene activada la ubicación por antenas (LBS) y por WiFi."
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Historial",
+      "item": [
+        {
+          "name": "Historial de posiciones (última hora)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=getHistoryMByMUtcNew&mds={{mds}}&macid={{imei}}&mapType=&from={{from1h}}&to={{nowMs}}&playLBS=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "getHistoryMByMUtcNew"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "macid",
+                  "value": "{{imei}}"
+                },
+                {
+                  "key": "mapType",
+                  "value": "",
+                  "description": "Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos."
+                },
+                {
+                  "key": "from",
+                  "value": "{{from1h}}",
+                  "description": "ms UTC; el script de la colección calcula from1h / from24h / nowMs"
+                },
+                {
+                  "key": "to",
+                  "value": "{{nowMs}}",
+                  "description": "ms UTC"
+                },
+                {
+                  "key": "playLBS",
+                  "value": "true",
+                  "description": "Incluir puntos por antenas"
+                }
+              ]
+            },
+            "description": "Hasta 1.000 puntos por página. Cada punto: `lng,lat,ts,velocidad,rumbo,bool#…$value#…`. Para la página siguiente usar `from` = ts del último punto. Límite: 30 llamadas/min."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const pts = (j.data || []).map(p => p.Point.split(','));",
+                  "pm.test(`${pts.length} puntos (máx. 1000 por página)`, () => pm.expect(pts).to.be.an('array'));",
+                  "if (pts.length) {",
+                  "  console.log('Primero', new Date(Number(pts[0][2])).toISOString(), '· Último', new Date(Number(pts[pts.length - 1][2])).toISOString());",
+                  "  if (pts.length === 1000) console.warn('Página llena: pedí la siguiente con from = ts del último punto');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Paradas (últimas 24 h)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=StayDetail&mds={{mds}}&beginTime={{from24h}}&endTime={{nowMs}}&userid={{deviceUserId}}&mapType=GAODE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "StayDetail"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "beginTime",
+                  "value": "{{from24h}}"
+                },
+                {
+                  "key": "endTime",
+                  "value": "{{nowMs}}"
+                },
+                {
+                  "key": "userid",
+                  "value": "{{deviceUserId}}"
+                },
+                {
+                  "key": "mapType",
+                  "value": "GAODE",
+                  "description": "Obligatorio. GAODE = coordenadas GCJ-02 (desplazadas fuera de China)"
+                }
+              ]
+            },
+            "description": "Puntos donde el equipo estuvo detenido."
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Alarmas",
+      "item": [
+        {
+          "name": "Alarmas del equipo (últimas 24 h)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=alarmOperation&mds={{mds}}&alarmType={{alarmTypes}}&enterprise_id={{accountId}}&userid={{deviceUserId}}&beginTime={{from24h}}&endTime={{nowMs}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "alarmOperation"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "alarmType",
+                  "value": "{{alarmTypes}}",
+                  "description": "Códigos separados por coma (tabla de códigos en la documentación)"
+                },
+                {
+                  "key": "enterprise_id",
+                  "value": "{{accountId}}"
+                },
+                {
+                  "key": "userid",
+                  "value": "{{deviceUserId}}",
+                  "description": "ID interno del equipo"
+                },
+                {
+                  "key": "beginTime",
+                  "value": "{{from24h}}"
+                },
+                {
+                  "key": "endTime",
+                  "value": "{{nowMs}}"
+                }
+              ]
+            },
+            "description": "Historial de alarmas de un equipo. `classify` = código (1 SOS, 4/3 entrada/salida de geocerca, 5 corte de energía, 6 exceso de velocidad…). Ojo: `ptime` viene en texto sin zona horaria."
+          }
+        },
+        {
+          "name": "Alarmas nuevas de la cuenta (desde hace 24 h)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=queryLocalAlarmInfoUtc&mds={{mds}}&school_id={{accountId}}&type=custom&max_time={{from24h}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "queryLocalAlarmInfoUtc"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "school_id",
+                  "value": "{{accountId}}"
+                },
+                {
+                  "key": "type",
+                  "value": "custom"
+                },
+                {
+                  "key": "max_time",
+                  "value": "{{from24h}}",
+                  "description": "Cursor: hora (ms UTC) de la última alarma ya leída"
+                }
+              ]
+            },
+            "description": "Alarmas posteriores a `max_time` de todos los equipos de la cuenta. Es el método para consultar alarmas nuevas periódicamente."
+          }
+        },
+        {
+          "name": "Resumen de alarmas (últimas 24 h)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=alarmSum&mds={{mds}}&beginTime={{from24h}}&endTime={{nowMs}}&enterprise_id={{accountId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "alarmSum"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "beginTime",
+                  "value": "{{from24h}}"
+                },
+                {
+                  "key": "endTime",
+                  "value": "{{nowMs}}"
+                },
+                {
+                  "key": "enterprise_id",
+                  "value": "{{accountId}}"
+                }
+              ]
+            },
+            "description": "Cantidad de alarmas por tipo en la cuenta."
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Comandos",
+      "item": [
+        {
+          "name": "Historial de comandos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=GetSendCmdList&mds={{mds}}&macid={{imei}}&count=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "GetSendCmdList"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "macid",
+                  "value": "{{imei}}"
+                },
+                {
+                  "key": "count",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Últimos comandos enviados al equipo y sus respuestas. Solo lectura."
+          }
+        },
+        {
+          "name": "⚠️ Enviar comando (consultar versión)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=SendCommands&macid={{imei}}&mds={{mds}}&cmd=GETVERSION&param=&pwd=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "SendCommands"
+                },
+                {
+                  "key": "macid",
+                  "value": "{{imei}}"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "cmd",
+                  "value": "GETVERSION",
+                  "description": "SAFEON / SAFEOFF / GETVERSION / PASSTHROUGH"
+                },
+                {
+                  "key": "param",
+                  "value": "",
+                  "description": "Para PASSTHROUGH: 0,texto (texto) o 1,hex"
+                },
+                {
+                  "key": "pwd",
+                  "value": "",
+                  "description": "Contraseña del equipo, si tiene"
+                }
+              ]
+            },
+            "description": "**Envía un comando al GPS real.** Por defecto `GETVERSION`, que solo consulta la versión. Si el equipo está desconectado queda en cola (`USER_LEAVE`). Guarda `cmdNo` para consultar el resultado."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "const r = (j.data || [])[0] || {};",
+                  "console.log('ReturnMsg:', r.ReturnMsg, '· CmdNo:', r.CmdNo);",
+                  "pm.test('Comando aceptado o en cola', () => pm.expect(['SEND_SUCCESS', 'SEND_OK', 'USER_LEAVE', 'Not Online']).to.include(r.ReturnMsg));",
+                  "if (r.CmdNo) pm.environment.set('cmdNo', r.CmdNo);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resultado del comando",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/GetDataService.aspx?method=GetCommandResults&macid={{imei}}&mds={{mds}}&cmdNo={{cmdNo}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "GetDataService.aspx"
+              ],
+              "query": [
+                {
+                  "key": "method",
+                  "value": "GetCommandResults"
+                },
+                {
+                  "key": "macid",
+                  "value": "{{imei}}"
+                },
+                {
+                  "key": "mds",
+                  "value": "{{mds}}"
+                },
+                {
+                  "key": "cmdNo",
+                  "value": "{{cmdNo}}",
+                  "description": "Lo guarda \"Enviar comando\""
+                }
+              ]
+            },
+            "description": "Respuesta del equipo al comando enviado."
+          }
+        }
+      ]
+    }
+  ]
+}

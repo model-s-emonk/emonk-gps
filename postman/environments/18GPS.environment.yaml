@@ -1,0 +1,48 @@
+name: 18GPS
+values:
+  - key: baseUrl
+    value: 'https://openapi.18gps.net'
+    enabled: true
+    type: default
+  - key: loginName
+    value: ''
+    enabled: true
+    type: default
+    description: Usuario de la cuenta de empresa en 18GPS
+  - key: password
+    value: ''
+    enabled: true
+    type: secret
+    description: Contraseña de 18GPS (completar solo en tu Postman, no subir a git)
+  - key: apiKey
+    value: ''
+    enabled: true
+    type: secret
+    description: Opcional
+  - key: loginType
+    value: ENTERPRISE
+    enabled: true
+    type: default
+  - key: imei
+    value: ''
+    enabled: true
+    type: default
+    description: Lo completa "Equipos y último estado"; se puede fijar a mano
+  - key: deviceUserId
+    value: ''
+    enabled: true
+    type: default
+    description: ID interno del equipo en 18GPS (no el IMEI)
+  - key: mds
+    value: ''
+    enabled: true
+    type: secret
+    description: Token de sesión; lo completa el login automático
+  - key: accountId
+    value: ''
+    enabled: true
+    type: default
+  - key: cmdNo
+    value: ''
+    enabled: true
+    type: default

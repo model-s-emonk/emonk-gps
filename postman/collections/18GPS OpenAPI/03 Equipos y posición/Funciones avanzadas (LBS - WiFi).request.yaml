@@ -1,0 +1,10 @@
+$kind: http-request
+name: Funciones avanzadas (LBS / WiFi)
+description: Indica si el equipo tiene activada la ubicación por antenas (LBS) y por WiFi.
+url: "{{baseUrl}}/GetDataService.aspx?method=GetAdvancedFunctionInfo&mds={{mds}}&userid={{deviceUserId}}"
+method: GET
+queryParams:
+  method: GetAdvancedFunctionInfo
+  mds: "{{mds}}"
+  userid: "{{deviceUserId}}"
+order: 5000

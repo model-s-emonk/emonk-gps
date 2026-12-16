@@ -1,0 +1,9 @@
+$kind: http-request
+description: Datos de la empresa con la que se inició sesión.
+url: "{{baseUrl}}/GetDataService.aspx?method=getEnterpriseByID&id={{accountId}}&mds={{mds}}"
+method: GET
+queryParams:
+  method: getEnterpriseByID
+  id: "{{accountId}}"
+  mds: "{{mds}}"
+order: 1000

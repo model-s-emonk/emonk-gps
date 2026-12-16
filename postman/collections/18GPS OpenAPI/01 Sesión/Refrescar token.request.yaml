@@ -1,0 +1,8 @@
+$kind: http-request
+description: Renueva el token actual. Máximo una vez por minuto.
+url: "{{baseUrl}}/GetDataService.aspx?method=RefreshMds&mds={{mds}}"
+method: GET
+queryParams:
+  method: RefreshMds
+  mds: "{{mds}}"
+order: 2000

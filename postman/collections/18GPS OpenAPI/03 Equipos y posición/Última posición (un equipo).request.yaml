@@ -1,0 +1,18 @@
+$kind: http-request
+description: Última posición de un equipo por su ID interno.
+url: "{{baseUrl}}/GetDataService.aspx?method=getUserAndGpsInfoByIDsUtcNew&mapType=&mds={{mds}}&option=en&user_id={{deviceUserId}}"
+method: GET
+queryParams:
+  - key: method
+    value: getUserAndGpsInfoByIDsUtcNew
+  - key: mapType
+    value: ""
+    description: Vacío = WGS84 (el que usa la plataforma). BAIDU/GAODE devuelven coordenadas desplazadas para mapas chinos.
+  - key: mds
+    value: "{{mds}}"
+  - key: option
+    value: en
+    description: Idioma
+  - key: user_id
+    value: "{{deviceUserId}}"
+order: 3000

@@ -247,3 +247,17 @@ guardado.
 4. Ingestor por cuenta de proveedor (snapshot + backfill + alarmas) con los adaptadores reales y credenciales en Secrets Manager.
 5. Command service y `live_sessions` + hot loop.
 6. Pipeline de posiciones (DynamoDB + Firehose/S3) y motor de reglas (exceso de velocidad, geocercas).
+
+## Postman
+
+`postman/` tiene la colección **18GPS OpenAPI** (18 llamadas: sesión, cuenta, equipos,
+historial, alarmas y comandos) en dos formatos:
+
+- `postman/import/*.json`: para importar en la app de Postman (colección + entorno).
+- `postman/collections/` y `postman/environments/`: formato v3 versionado en git
+  (`postman collection lint`, `postman collection run`).
+
+La colección inicia sesión sola cuando falta el token (`mds`) y lo renueva tras un 403;
+"Equipos y último estado" elige un equipo de prueba para el resto. Solo **06 Comandos →
+Enviar comando** actúa sobre el equipo real. El entorno se sube vacío: las credenciales se
+completan solo en el Postman de cada uno.

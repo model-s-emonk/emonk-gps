@@ -1,0 +1,19 @@
+$kind: http-request
+description: Puntos donde el equipo estuvo detenido.
+url: "{{baseUrl}}/GetDataService.aspx?method=StayDetail&mds={{mds}}&beginTime={{from24h}}&endTime={{nowMs}}&userid={{deviceUserId}}&mapType=GAODE"
+method: GET
+queryParams:
+  - key: method
+    value: StayDetail
+  - key: mds
+    value: "{{mds}}"
+  - key: beginTime
+    value: "{{from24h}}"
+  - key: endTime
+    value: "{{nowMs}}"
+  - key: userid
+    value: "{{deviceUserId}}"
+  - key: mapType
+    value: GAODE
+    description: Obligatorio. GAODE = coordenadas GCJ-02 (desplazadas fuera de China)
+order: 2000

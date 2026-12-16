@@ -1,0 +1,11 @@
+$kind: http-request
+description: Cantidad de alarmas por tipo en la cuenta.
+url: "{{baseUrl}}/GetDataService.aspx?method=alarmSum&mds={{mds}}&beginTime={{from24h}}&endTime={{nowMs}}&enterprise_id={{accountId}}"
+method: GET
+queryParams:
+  method: alarmSum
+  mds: "{{mds}}"
+  beginTime: "{{from24h}}"
+  endTime: "{{nowMs}}"
+  enterprise_id: "{{accountId}}"
+order: 3000

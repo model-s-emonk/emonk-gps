@@ -1,0 +1,22 @@
+$kind: http-request
+description: "Historial de alarmas de un equipo. `classify` = código (1 SOS, 4/3 entrada/salida de geocerca, 5 corte de energía, 6 exceso de velocidad…). Ojo: `ptime` viene en texto sin zona horaria."
+url: "{{baseUrl}}/GetDataService.aspx?method=alarmOperation&mds={{mds}}&alarmType={{alarmTypes}}&enterprise_id={{accountId}}&userid={{deviceUserId}}&beginTime={{from24h}}&endTime={{nowMs}}"
+method: GET
+queryParams:
+  - key: method
+    value: alarmOperation
+  - key: mds
+    value: "{{mds}}"
+  - key: alarmType
+    value: "{{alarmTypes}}"
+    description: Códigos separados por coma (tabla de códigos en la documentación)
+  - key: enterprise_id
+    value: "{{accountId}}"
+  - key: userid
+    value: "{{deviceUserId}}"
+    description: ID interno del equipo
+  - key: beginTime
+    value: "{{from24h}}"
+  - key: endTime
+    value: "{{nowMs}}"
+order: 1000

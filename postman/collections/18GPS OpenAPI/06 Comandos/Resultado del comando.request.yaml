@@ -1,0 +1,15 @@
+$kind: http-request
+description: Respuesta del equipo al comando enviado.
+url: "{{baseUrl}}/GetDataService.aspx?method=GetCommandResults&macid={{imei}}&mds={{mds}}&cmdNo={{cmdNo}}"
+method: GET
+queryParams:
+  - key: method
+    value: GetCommandResults
+  - key: macid
+    value: "{{imei}}"
+  - key: mds
+    value: "{{mds}}"
+  - key: cmdNo
+    value: "{{cmdNo}}"
+    description: Lo guarda "Enviar comando"
+order: 3000
