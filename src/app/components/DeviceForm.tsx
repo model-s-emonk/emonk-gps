@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { NewDevice } from '@/api'
+import { api, type NewDevice } from '@/api'
 import { COUNTRIES, type Client } from '@/core/domain'
 import { PROVIDERS, providerInfo } from '@/core/providers/registry'
+import { useAsync } from '../lib/useAsync'
 import { ErrorBox, Field } from './ui'
 
 export function DeviceForm({
@@ -34,6 +35,9 @@ export function DeviceForm({
   const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
   const provider = providerInfo(f.providerId)
+  // Con el servidor local y un proveedor real se puede elegir el equipo desde la cuenta del proveedor
+  const available = useAsync(() => api.listProviderDevices(f.providerId).catch(() => []), [f.providerId])
+  const models = f.model && !provider.models.includes(f.model) ? [f.model, ...provider.models] : provider.models
   const country = clients?.find((c) => c.id === f.clientId)?.country ?? 'CL'
 
   return (
@@ -90,9 +94,36 @@ export function DeviceForm({
             ))}
           </select>
         </Field>
+        {!!available.data?.length && (
+          <Field label={`Equipos disponibles en la cuenta de ${provider.vendor} (${available.data.length})`} className="sm:col-span-2">
+            <select
+              className="input"
+              value=""
+              onChange={(e) => {
+                const d = available.data!.find((x) => x.externalId === e.target.value)
+                if (!d) return
+                setF((prev) => ({
+                  ...prev,
+                  externalId: d.externalId,
+                  model: d.model || prev.model,
+                  plate: prev.plate || d.plate || '',
+                  tagName: prev.tagName || d.name || '',
+                }))
+              }}
+            >
+              <option value="">Elegir para completar IMEI, modelo y nombre…</option>
+              {available.data.map((d) => (
+                <option key={d.externalId} value={d.externalId}>
+                  {d.externalId} · {d.name ?? 'sin nombre'}
+                  {d.plate ? ` · ${d.plate}` : ''} · {d.connectivity === 'online' ? 'en línea' : 'desconectado'}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Modelo">
           <select className="input" value={f.model} onChange={set('model')}>
-            {provider.models.map((m) => (
+            {models.map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>

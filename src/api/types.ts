@@ -14,6 +14,14 @@ export type NewClient = Omit<Client, 'id' | 'createdAt' | 'active'>
 export type NewUser = Omit<User, 'id' | 'createdAt' | 'active'>
 export type NewDevice = Omit<Device, 'id' | 'createdAt' | 'active' | 'settings'> & { settings?: Partial<Device['settings']> }
 
+export interface ProviderDevice {
+  externalId: string
+  name?: string
+  model?: string
+  plate?: string
+  connectivity: DeviceSnapshot['connectivity']
+}
+
 export interface FleetItem {
   device: Device
   snapshot: DeviceSnapshot
@@ -64,6 +72,8 @@ export interface ApiClient {
 
   // Proveedores
   listProviders(): Promise<ProviderInfo[]>
+  /** Equipos de la cuenta del proveedor aún no registrados (vacío si el proveedor es simulado) */
+  listProviderDevices(providerId: string): Promise<ProviderDevice[]>
 
   resetDemo(): Promise<void>
 }
@@ -73,3 +83,13 @@ export class ApiError extends Error {
     super(message)
   }
 }
+
+/** Métodos que el servidor local expone por RPC (`POST /api/rpc`) */
+export const API_METHODS = [
+  'listDemoUsers', 'listDemoClients', 'login', 'logout', 'me',
+  'listClients', 'getClient', 'createClient', 'updateClient',
+  'listUsers', 'createUser', 'updateUser',
+  'listDevices', 'getDevice', 'createDevice', 'updateDevice', 'deleteDevice',
+  'getFleet', 'getSnapshot', 'getTrack', 'getMileage', 'getAlarms',
+  'listCommands', 'sendCommand', 'listProviders', 'listProviderDevices', 'resetDemo',
+] as const satisfies readonly (keyof ApiClient)[]

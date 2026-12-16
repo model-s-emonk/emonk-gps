@@ -9,3 +9,6 @@ cdk.out
 
 # Salida de scripts de prueba contra APIs reales
 probe-output/
+
+# Base de datos local del servidor de desarrollo
+data/

@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b",
-    "probe:gps18": "tsx scripts/probe-gps18.ts"
+    "typecheck": "tsc -b && tsc -p tsconfig.server.json",
+    "probe:gps18": "tsx scripts/probe-gps18.ts",
+    "local": "tsx server/index.ts"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

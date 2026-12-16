@@ -207,6 +207,24 @@ Documentación: https://apidoc.18gps.net:4443/web/#/645048599
 1. ¿Coordenadas BD09 también fuera de China?
 2. Cuotas y QPS del plan productivo; habilitar `getDeviceInfoPage` en el plan.
 
+## Entornos
+
+| Entorno | Comando | Datos | Proveedores |
+|---|---|---|---|
+| Demo (GitHub Pages) | `npm run dev` / build | `localStorage` del navegador | Todos simulados |
+| **Local** | `npm run local` → http://localhost:5173 | `data/local-db.json` (fuera de git) | Reales los que tengan credenciales en `.env.local` (hoy 18GPS); el resto simulados |
+| Producción (AWS) | CDK | DynamoDB + S3 | Reales, vía Ingestor y Command service |
+
+El entorno local (`server/`) reutiliza las mismas reglas de negocio y permisos de `MockApi`
+con otro almacenamiento (`StoreBackend`) y adaptadores reales. Arranca con los clientes y
+usuarios de ejemplo y **sin equipos**: se registran los reales desde *Dispositivos →
+Registrar*, donde el admin de plataforma puede elegirlos de la cuenta del proveedor.
+`server/cachedAdapter.ts` es un Ingestor mínimo: pide el estado de toda la cuenta como mucho
+cada 15 s, lo guarda en el JSON y, si el proveedor falla, sirve el último estado guardado.
+El JSON tiene la misma forma que tendrán las tablas (`clients`, `users`, `devices`,
+`commands`, `device_state`, `provider_accounts`), así que migrar a DynamoDB es cambiar el
+`StoreBackend`.
+
 ## Del demo a producción
 
 1. CDK: Cognito, DynamoDB, API Gateway, Lambdas, CloudFront.

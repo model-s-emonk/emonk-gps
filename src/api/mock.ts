@@ -1,4 +1,4 @@
-import type { AlarmEvent, Client, CommandRecord, Device, User } from '@/core/domain'
+import type { AlarmEvent, Client, CommandRecord, Device, DeviceSnapshot, User } from '@/core/domain'
 import { createSimulatedAdapter } from '@/core/providers/simulator/adapter'
 import { regionForTimezone } from '@/core/providers/simulator/routes'
 import { setSimRegion } from '@/core/providers/simulator/sim'
@@ -10,51 +10,103 @@ import { ApiError, type ApiClient, type FleetItem, type NewClient, type NewDevic
 const STORE_KEY = 'emonk-gps-demo-v3'
 const SESSION_KEY = 'emonk-gps-session'
 
-interface Store {
+export interface Store {
   clients: Client[]
   users: User[]
   devices: Device[]
   commands: CommandRecord[]
 }
 
-function seedStore(): Store {
+/** Dónde se guardan los datos: localStorage en la demo, un archivo JSON en el servidor local */
+export interface StoreBackend {
+  loadStore(): Store | null
+  saveStore(s: Store): void
+  loadSession(): string | null
+  saveSession(userId: string | null): void
+}
+
+export const localStorageBackend: StoreBackend = {
+  loadStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY)
+      return raw ? JSON.parse(raw) : null
+    } catch {
+      return null
+    }
+  },
+  saveStore(s) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(s))
+    } catch {
+      /* ignorar */
+    }
+  },
+  loadSession() {
+    try {
+      return localStorage.getItem(SESSION_KEY)
+    } catch {
+      return null
+    }
+  },
+  saveSession(id) {
+    try {
+      if (id) localStorage.setItem(SESSION_KEY, id)
+      else localStorage.removeItem(SESSION_KEY)
+    } catch {
+      /* ignorar */
+    }
+  },
+}
+
+export function demoSeed(): Store {
   return structuredClone({ clients: SEED_CLIENTS, users: SEED_USERS, devices: SEED_DEVICES, commands: [] })
 }
 
-function load(): Store {
-  try {
-    const raw = localStorage.getItem(STORE_KEY)
-    if (raw) return JSON.parse(raw)
-  } catch {
-    /* almacenamiento no disponible: usar seed en memoria */
-  }
-  return seedStore()
+export interface MockApiOptions {
+  backend?: StoreBackend
+  /** Datos iniciales cuando el almacenamiento está vacío o se reinicia */
+  seed?: () => Store
+  /** Adaptador por proveedor; si devuelve undefined se usa el simulado */
+  adapterFor?: (providerId: string) => GpsProviderAdapter | undefined
+  /** Latencia artificial (solo para que la demo se sienta real) */
+  latency?: boolean
 }
 
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`
-const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms + Math.random() * 120))
+
+/** Snapshot para un equipo registrado que el proveedor no devolvió */
+function missingSnapshot(deviceId: string): DeviceSnapshot {
+  return { deviceId, connectivity: 'offline', moving: false, lastPosition: null, lastCommunication: null, extra: { error: 'El proveedor no devolvió datos para este equipo' } }
+}
 
 /**
  * Backend simulado en el navegador. Replica las reglas de autorización multi-tenant que
  * tendrán las Lambdas: un usuario de cliente solo ve y modifica recursos de su cliente.
  */
 export class MockApi implements ApiClient {
-  private store: Store = load()
-  private session: string | null = (() => {
-    try {
-      return localStorage.getItem(SESSION_KEY)
-    } catch {
-      return null
-    }
-  })()
-  private adapters = new Map<string, GpsProviderAdapter>(PROVIDERS.map((p) => [p.id, createSimulatedAdapter(p)]))
+  private readonly backend: StoreBackend
+  private readonly seed: () => Store
+  private store: Store
+  private session: string | null
+  private readonly simulated = new Map<string, GpsProviderAdapter>(PROVIDERS.map((p) => [p.id, createSimulatedAdapter(p)]))
+  private readonly adapterFor?: (providerId: string) => GpsProviderAdapter | undefined
+  private readonly latency: boolean
+
+  constructor(opts: MockApiOptions = {}) {
+    this.backend = opts.backend ?? localStorageBackend
+    this.seed = opts.seed ?? demoSeed
+    this.store = this.backend.loadStore() ?? this.seed()
+    this.session = this.backend.loadSession()
+    this.adapterFor = opts.adapterFor
+    this.latency = opts.latency ?? true
+  }
+
+  private delay(ms = 120) {
+    return this.latency ? new Promise((r) => setTimeout(r, ms + Math.random() * 120)) : Promise.resolve()
+  }
 
   private save() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(this.store))
-    } catch {
-      /* ignorar */
-    }
+    this.backend.saveStore(this.store)
   }
 
   private currentUser(): User {
@@ -79,7 +131,9 @@ export class MockApi implements ApiClient {
   }
 
   private adapter(d: Device) {
-    const a = this.adapters.get(d.providerId)
+    const real = this.adapterFor?.(d.providerId)
+    if (real) return real
+    const a = this.simulated.get(d.providerId)
     if (!a) throw new ApiError(`Proveedor ${d.providerId} no configurado`, 500)
     // Solo demo: ubicar la simulación en la ciudad del cliente; camiones troncales van por carretera
     setSimRegion(d.externalId, regionForTimezone(d.settings.timezone), d.tags.includes('Troncal') || d.tags.includes('Logística') ? 'highway' : undefined)
@@ -88,31 +142,23 @@ export class MockApi implements ApiClient {
 
   // ---- Sesión ----
   async listDemoUsers() {
-    await delay(50)
+    await this.delay(50)
     return this.store.users.filter((u) => u.active)
   }
   async listDemoClients() {
     return this.store.clients.map(({ id, name }) => ({ id, name }))
   }
   async login(userId: string) {
-    await delay()
+    await this.delay()
     const u = this.store.users.find((x) => x.id === userId && x.active)
     if (!u) throw new ApiError('Usuario no válido', 401)
     this.session = u.id
-    try {
-      localStorage.setItem(SESSION_KEY, u.id)
-    } catch {
-      /* ignorar */
-    }
+    this.backend.saveSession(u.id)
     return u
   }
   async logout() {
     this.session = null
-    try {
-      localStorage.removeItem(SESSION_KEY)
-    } catch {
-      /* ignorar */
-    }
+    this.backend.saveSession(null)
   }
   async me() {
     return this.store.users.find((x) => x.id === this.session) ?? null
@@ -120,18 +166,18 @@ export class MockApi implements ApiClient {
 
   // ---- Clientes ----
   async listClients() {
-    await delay()
+    await this.delay()
     const u = this.currentUser()
     return this.store.clients.filter((c) => u.role === 'platform_admin' || c.id === u.clientId)
   }
   async getClient(id: string) {
-    await delay()
+    await this.delay()
     const c = this.store.clients.find((x) => x.id === id)
     if (!c || !this.canAccessClient(c.id)) throw new ApiError('Cliente no encontrado', 404)
     return c
   }
   async createClient(input: NewClient) {
-    await delay()
+    await this.delay()
     this.assertAdmin()
     if (!input.name.trim()) throw new ApiError('El nombre es obligatorio')
     const c: Client = { ...input, id: uid('cli'), active: true, createdAt: new Date().toISOString() }
@@ -140,7 +186,7 @@ export class MockApi implements ApiClient {
     return c
   }
   async updateClient(id: string, patch: Partial<Client>) {
-    await delay()
+    await this.delay()
     this.assertAdmin()
     const c = await this.getClient(id)
     Object.assign(c, patch, { id: c.id })
@@ -150,14 +196,14 @@ export class MockApi implements ApiClient {
 
   // ---- Usuarios ----
   async listUsers(clientId?: string) {
-    await delay()
+    await this.delay()
     const u = this.currentUser()
     if (u.role === 'client_user') throw new ApiError('Sin permisos', 403)
     const scope = u.role === 'platform_admin' ? clientId : u.clientId
     return this.store.users.filter((x) => (scope === undefined ? true : x.clientId === scope))
   }
   async createUser(input: NewUser) {
-    await delay()
+    await this.delay()
     const u = this.currentUser()
     if (u.role === 'client_user') throw new ApiError('Sin permisos', 403)
     if (u.role === 'client_admin' && (input.clientId !== u.clientId || input.role === 'platform_admin'))
@@ -170,7 +216,7 @@ export class MockApi implements ApiClient {
     return nu
   }
   async updateUser(id: string, patch: Partial<User>) {
-    await delay()
+    await this.delay()
     const me = this.currentUser()
     const target = this.store.users.find((x) => x.id === id)
     if (!target || me.role === 'client_user' || !this.canAccessClient(target.clientId)) throw new ApiError('Sin permisos', 403)
@@ -183,21 +229,21 @@ export class MockApi implements ApiClient {
 
   // ---- Dispositivos ----
   async listDevices(clientId?: string) {
-    await delay()
+    await this.delay()
     const u = this.currentUser()
     return this.store.devices.filter((d) => this.canAccessClient(d.clientId) && (u.role !== 'platform_admin' || !clientId || d.clientId === clientId))
   }
   async getDevice(id: string) {
-    await delay(40)
+    await this.delay(40)
     return this.deviceOrThrow(id)
   }
   async createDevice(input: NewDevice) {
-    await delay()
+    await this.delay()
     const u = this.currentUser()
     const clientId = u.role === 'platform_admin' ? input.clientId : u.clientId!
     if (!clientId) throw new ApiError('Debe seleccionar un cliente')
     providerInfo(input.providerId)
-    if (!/^\d{10,17}$/.test(input.externalId)) throw new ApiError('El IMEI debe tener entre 10 y 17 dígitos')
+    if (!/^[0-9A-Za-z]{6,20}$/.test(input.externalId)) throw new ApiError('El IMEI / n.º de equipo debe tener entre 6 y 20 letras o dígitos')
     if (this.store.devices.some((d) => d.providerId === input.providerId && d.externalId === input.externalId))
       throw new ApiError('Ese equipo ya está registrado en la plataforma')
     if (!input.tagName.trim()) throw new ApiError('El nombre / patente es obligatorio')
@@ -216,7 +262,7 @@ export class MockApi implements ApiClient {
     return d
   }
   async updateDevice(id: string, patch: Partial<Device>) {
-    await delay()
+    await this.delay()
     const d = this.deviceOrThrow(id)
     const { id: _i, externalId: _e, providerId: _p, ...safe } = patch
     if (this.currentUser().role !== 'platform_admin') delete safe.clientId
@@ -225,7 +271,7 @@ export class MockApi implements ApiClient {
     return d
   }
   async deleteDevice(id: string) {
-    await delay()
+    await this.delay()
     const d = this.deviceOrThrow(id)
     if (this.currentUser().role === 'client_user') throw new ApiError('Sin permisos', 403)
     this.store.devices = this.store.devices.filter((x) => x.id !== d.id)
@@ -233,19 +279,48 @@ export class MockApi implements ApiClient {
   }
 
   // ---- Telemetría ----
+  /** Agrupa por proveedor para pedir los estados en lote (una llamada por cuenta cuando se puede) */
   async getFleet(clientId?: string): Promise<FleetItem[]> {
     const devices = await this.listDevices(clientId)
-    return Promise.all(
-      devices.map(async (device) => ({ device, snapshot: { ...(await this.adapter(device).getSnapshot(device.externalId)), deviceId: device.id } })),
+    const groups = new Map<GpsProviderAdapter, Device[]>()
+    for (const d of devices) {
+      const a = this.adapter(d)
+      groups.set(a, [...(groups.get(a) ?? []), d])
+    }
+    const out = new Map<string, DeviceSnapshot>()
+    await Promise.all(
+      [...groups].map(async ([a, list]) => {
+        if (a.getSnapshots) {
+          const snaps = await a.getSnapshots(list.map((d) => d.externalId))
+          const byExt = new Map(snaps.map((s) => [s.deviceId, s]))
+          for (const d of list) out.set(d.id, { ...(byExt.get(d.externalId) ?? missingSnapshot(d.id)), deviceId: d.id })
+        } else {
+          await Promise.all(list.map(async (d) => out.set(d.id, { ...(await a.getSnapshot(d.externalId)), deviceId: d.id })))
+        }
+      }),
     )
+    return devices.map((device) => ({ device, snapshot: out.get(device.id) ?? missingSnapshot(device.id) }))
+  }
+
+  /** Equipos de la cuenta del proveedor que todavía no están registrados en la plataforma */
+  async listProviderDevices(providerId: string) {
+    // La cuenta del proveedor puede tener equipos de varios clientes: solo la ve el admin de plataforma
+    if (this.currentUser().role !== 'platform_admin') return []
+    const a = this.adapterFor?.(providerId)
+    if (!a?.listDevices) return []
+    const { items } = await a.listDevices(1, 2500)
+    const taken = new Set(this.store.devices.filter((d) => d.providerId === providerId).map((d) => d.externalId))
+    return items
+      .filter((d) => !taken.has(d.externalId))
+      .map((d) => ({ externalId: d.externalId, name: d.name, model: (d.extra?.model as string | undefined) ?? undefined, plate: (d.extra?.plate as string | undefined) ?? undefined, connectivity: d.connectivity }))
   }
   async getSnapshot(deviceId: string) {
-    await delay(40)
+    await this.delay(40)
     const d = this.deviceOrThrow(deviceId)
     return { ...(await this.adapter(d).getSnapshot(d.externalId)), deviceId }
   }
   async getTrack(deviceId: string, range: { from: string; to: string }) {
-    await delay(250)
+    await this.delay(250)
     const d = this.deviceOrThrow(deviceId)
     const days = (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400_000
     if (days > 7) throw new ApiError('El rango máximo de consulta es 7 días')
@@ -256,7 +331,7 @@ export class MockApi implements ApiClient {
     return (await this.adapter(d).getMileage?.(d.externalId, range)) ?? 0
   }
   async getAlarms(range: { from: string; to: string }, deviceId?: string): Promise<AlarmEvent[]> {
-    await delay(200)
+    await this.delay(200)
     const devices = deviceId ? [this.deviceOrThrow(deviceId)] : await this.listDevices()
     const all = await Promise.all(
       devices.map(async (d) => (await this.adapter(d).getAlarms(d.externalId, range, { pageSize: 500 })).items.map((a) => ({ ...a, deviceId: d.id }))),
@@ -266,7 +341,7 @@ export class MockApi implements ApiClient {
 
   // ---- Comandos ----
   async listCommands(deviceId: string) {
-    await delay()
+    await this.delay()
     this.deviceOrThrow(deviceId)
     return this.store.commands.filter((c) => c.deviceId === deviceId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
@@ -300,12 +375,12 @@ export class MockApi implements ApiClient {
   }
 
   async listProviders() {
-    await delay(50)
+    await this.delay(50)
     return PROVIDERS
   }
 
   async resetDemo() {
-    this.store = seedStore()
+    this.store = this.seed()
     this.save()
   }
 }
