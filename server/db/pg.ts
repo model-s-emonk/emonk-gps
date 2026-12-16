@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
-import type { Client, CommandRecord, Device, DeviceSnapshot, User } from '../../src/core/domain'
+import type { Client, CommandRecord, Device, DeviceSnapshot, Position, TimeRange, User } from '../../src/core/domain'
 import type { Store, StoreBackend } from '../../src/api/mock'
 import type { Persistence, StoredSnapshot } from '../persistence'
 
@@ -279,6 +279,56 @@ export class PgPersistence implements Persistence {
         await this.pool.query('UPDATE provider_accounts SET session = NULL, updated_at = now() WHERE id = $1', [id])
       },
     }
+  }
+
+  async savePositions(deviceId: string, list: Position[]) {
+    let inserted = 0
+    for (let i = 0; i < list.length; i += 5000) {
+      const chunk = list.slice(i, i + 5000)
+      const r = await this.pool.query(
+        `INSERT INTO positions (device_id, ts, lat, lng, speed_kmh, heading, altitude, source, extra)
+         SELECT $1, * FROM unnest($2::timestamptz[], $3::float8[], $4::float8[], $5::real[], $6::real[], $7::real[], $8::text[], $9::jsonb[])
+         ON CONFLICT (device_id, ts) DO NOTHING`,
+        [
+          deviceId,
+          chunk.map((p) => p.ts),
+          chunk.map((p) => p.lat),
+          chunk.map((p) => p.lng),
+          chunk.map((p) => p.speedKmh ?? null),
+          chunk.map((p) => p.heading ?? null),
+          chunk.map((p) => p.altitude ?? null),
+          chunk.map((p) => p.source ?? null),
+          chunk.map((p) => JSON.stringify({ acc: p.acc, voltage: p.voltage, batteryPct: p.batteryPct, signal: p.signal })),
+        ],
+      )
+      inserted += r.rowCount ?? 0
+    }
+    return inserted
+  }
+
+  async loadPositions(deviceId: string, range: TimeRange): Promise<Position[]> {
+    const { rows } = await this.pool.query(
+      'SELECT ts, lat, lng, speed_kmh, heading, altitude, source, extra FROM positions WHERE device_id = $1 AND ts BETWEEN $2 AND $3 ORDER BY ts',
+      [deviceId, range.from, range.to],
+    )
+    return rows.map((r) => ({
+      ts: iso(r.ts),
+      lat: r.lat,
+      lng: r.lng,
+      speedKmh: r.speed_kmh ?? 0,
+      heading: r.heading ?? 0,
+      altitude: opt(r.altitude),
+      source: r.source ?? 'unknown',
+      acc: r.extra?.acc,
+      voltage: r.extra?.voltage,
+      batteryPct: r.extra?.batteryPct,
+      signal: r.extra?.signal,
+    }))
+  }
+
+  async lastPositionTs(deviceId: string) {
+    const { rows } = await this.pool.query('SELECT max(ts) AS ts FROM positions WHERE device_id = $1', [deviceId])
+    return rows[0]?.ts ? iso(rows[0].ts) : null
   }
 
   async close() {

@@ -8,7 +8,7 @@ export const SANTIAGO: [number, number] = [-33.44, -70.65]
 
 export function BaseMap({ children, center = SANTIAGO, zoom = 11, className = 'h-full w-full' }: { children?: ReactNode; center?: [number, number]; zoom?: number; className?: string }) {
   return (
-    <MapContainer center={center} zoom={zoom} className={className} zoomControl>
+    <MapContainer center={center} zoom={zoom} className={className} zoomControl preferCanvas>
       <TileLayer
         // Demo: teselas públicas de OSM. En producción usar Amazon Location Service (mapas + geocodificación).
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'

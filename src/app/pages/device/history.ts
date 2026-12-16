@@ -32,10 +32,12 @@ export function summarize(points: Position[], stopThresholdMin: number): TrackSu
     const prev = points[i - 1]
     if (prev) {
       const dt = new Date(p.ts).getTime() - new Date(prev.ts).getTime()
-      if (prev.speedKmh > 2 && dt < 5 * 60_000) {
-        distanceM += haversine(prev.lat, prev.lng, p.lat, p.lng)
-        movingMs += dt
-      }
+      const d = haversine(prev.lat, prev.lng, p.lat, p.lng)
+      // Distancia: también entre puntos espaciados (equipos que reportan cada mucho tiempo),
+      // si hubo desplazamiento real y no es un salto imposible (> 200 km/h promedio)
+      const moved = prev.speedKmh > 2 || p.speedKmh > 2 || d > 200
+      if (moved && dt > 0 && d / (dt / 3600_000) < 200_000) distanceM += d
+      if (prev.speedKmh > 2 && dt < 5 * 60_000) movingMs += dt
     }
     if (p.speedKmh > 2) {
       maxSpeed = Math.max(maxSpeed, p.speedKmh)

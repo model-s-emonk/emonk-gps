@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Store, StoreBackend } from '../src/api/mock'
+import type { Position, TimeRange } from '../src/core/domain'
 import type { Persistence, StoredSnapshot } from './persistence'
 
 interface LocalDb {
@@ -12,10 +13,11 @@ interface LocalDb {
   session: string | null
   deviceState: Record<string, StoredSnapshot>
   providerSessions: Record<string, unknown>
+  positions: Record<string, Position[]>
 }
 
 export class JsonFile implements Persistence {
-  private db: LocalDb = { store: null, session: null, deviceState: {}, providerSessions: {} }
+  private db: LocalDb = { store: null, session: null, deviceState: {}, providerSessions: {}, positions: {} }
 
   constructor(readonly path: string) {
     if (existsSync(path)) {
@@ -78,5 +80,25 @@ export class JsonFile implements Persistence {
         this.save()
       },
     }
+  }
+
+  async savePositions(deviceId: string, list: Position[]) {
+    const cur = (this.db.positions[deviceId] ??= [])
+    const seen = new Set(cur.map((p) => p.ts))
+    const fresh = list.filter((p) => !seen.has(p.ts))
+    if (!fresh.length) return 0
+    cur.push(...fresh)
+    cur.sort((a, b) => a.ts.localeCompare(b.ts))
+    this.save()
+    return fresh.length
+  }
+
+  async loadPositions(deviceId: string, range: TimeRange) {
+    return (this.db.positions[deviceId] ?? []).filter((p) => p.ts >= range.from && p.ts <= range.to)
+  }
+
+  async lastPositionTs(deviceId: string) {
+    const cur = this.db.positions[deviceId]
+    return cur?.length ? cur[cur.length - 1].ts : null
   }
 }

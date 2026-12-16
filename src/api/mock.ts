@@ -1,4 +1,4 @@
-import type { AlarmEvent, Client, CommandRecord, Device, DeviceSnapshot, User } from '@/core/domain'
+import type { AlarmEvent, Client, CommandRecord, Device, DeviceSnapshot, Position, TimeRange, User } from '@/core/domain'
 import { createSimulatedAdapter } from '@/core/providers/simulator/adapter'
 import { regionForTimezone } from '@/core/providers/simulator/routes'
 import { setSimRegion } from '@/core/providers/simulator/sim'
@@ -72,6 +72,11 @@ export interface MockApiOptions {
   latency?: boolean
   /** Permitir "Restaurar datos de demo" (no en entornos con datos reales) */
   allowReset?: boolean
+  /** Historial propio: se guardan las posiciones de los proveedores reales y se leen de acá */
+  positions?: {
+    save(deviceId: string, list: Position[]): Promise<unknown>
+    load(deviceId: string, range: TimeRange): Promise<Position[]>
+  }
 }
 
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`
@@ -94,6 +99,7 @@ export class MockApi implements ApiClient {
   private readonly adapterFor?: (providerId: string) => GpsProviderAdapter | undefined
   private readonly latency: boolean
   private readonly allowReset: boolean
+  private readonly positions?: MockApiOptions['positions']
 
   constructor(opts: MockApiOptions = {}) {
     this.backend = opts.backend ?? localStorageBackend
@@ -103,6 +109,7 @@ export class MockApi implements ApiClient {
     this.adapterFor = opts.adapterFor
     this.latency = opts.latency ?? true
     this.allowReset = opts.allowReset ?? true
+    this.positions = opts.positions
   }
 
   private delay(ms = 120) {
@@ -328,8 +335,33 @@ export class MockApi implements ApiClient {
     const d = this.deviceOrThrow(deviceId)
     const days = (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400_000
     if (days > 7) throw new ApiError('El rango máximo de consulta es 7 días')
-    return this.adapter(d).getTrack(d.externalId, range)
+    const real = this.adapterFor?.(d.providerId)
+    if (!real || !this.positions) return this.adapter(d).getTrack(d.externalId, range)
+    // Proveedor real: lo nuevo se guarda en nuestra base y se devuelve todo lo guardado
+    let providerError: unknown
+    const fresh = await real.getTrack(d.externalId, range).catch((e) => ((providerError = e), [] as Position[]))
+    if (fresh.length) await this.positions.save(d.id, fresh).catch((e) => console.warn(`No pude guardar posiciones de ${d.id}: ${(e as Error).message}`))
+    const stored = await this.positions.load(d.id, range).catch(() => [] as Position[])
+    const byTs = new Map<string, Position>()
+    for (const p of [...stored, ...fresh]) byTs.set(new Date(p.ts).toISOString(), p)
+    const merged = [...byTs.values()].sort((a, b) => a.ts.localeCompare(b.ts))
+    if (!merged.length && providerError) throw providerError
+    return merged
   }
+
+  /** Solo servidor (no se expone por RPC): equipos de proveedores reales para el Ingestor */
+  realDevices(): Device[] {
+    return this.store.devices.filter((d) => d.active && this.adapterFor?.(d.providerId))
+  }
+
+  /** Solo servidor: trae del proveedor las posiciones nuevas de un equipo y las guarda */
+  async ingestTrack(device: Device, range: TimeRange): Promise<number> {
+    const real = this.adapterFor?.(device.providerId)
+    if (!real || !this.positions) return 0
+    const pts = await real.getTrack(device.externalId, range)
+    return pts.length ? Number(await this.positions.save(device.id, pts)) : 0
+  }
+
   async getMileage(deviceId: string, range: { from: string; to: string }) {
     const d = this.deviceOrThrow(deviceId)
     return (await this.adapter(d).getMileage?.(d.externalId, range)) ?? 0

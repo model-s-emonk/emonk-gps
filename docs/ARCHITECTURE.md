@@ -227,9 +227,15 @@ crean clientes, usuarios y equipos. "Restaurar datos de demo" está deshabilitad
   arrancar, así que basta con levantar el servidor.
 - Tablas: `clients`, `users`, `devices`, `commands` (lo que administra la app);
   `provider_accounts` (token de sesión con cada proveedor, nunca la contraseña),
-  `device_state` (último estado de cada equipo de la cuenta del proveedor); `positions`,
-  `alarms` y `sync_state` quedan creadas para el Ingestor (backfill de historial y alarmas,
-  todavía se consultan en vivo al proveedor); `app_state` (sesión local, la reemplaza Cognito).
+  `device_state` (último estado de cada equipo de la cuenta del proveedor), `positions`
+  (historial propio, ver abajo); `alarms` y `sync_state` quedan creadas para el Ingestor de
+  alarmas (todavía se consultan en vivo al proveedor); `app_state` (sesión local, la
+  reemplaza Cognito).
+- **Historial (`positions`)**: el servidor trae cada `INGEST_INTERVAL_MIN` (5) las posiciones
+  nuevas de cada equipo registrado de un proveedor real, desde la última guardada (la primera
+  vez, las últimas `INGEST_BACKFILL_HOURS`, 24). Al consultar el historial en la app también
+  se guarda lo que devuelve el proveedor y se muestra la unión con lo guardado; si el
+  proveedor falla, se sirve desde la base. Duplicados descartados por `(device_id, ts)`.
 - `server/db/pg.ts` carga los datos en memoria al arrancar y escribe cada cambio en una
   transacción, solo las filas modificadas. Sirve para un único proceso local; en producción
   las Lambdas consultan la base directamente.

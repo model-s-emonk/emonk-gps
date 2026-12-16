@@ -69,7 +69,45 @@ if (process.env.GPS18_LOGIN && process.env.GPS18_PASSWORD) {
   real.set('gps18', withSnapshotCache(gps18, db))
 }
 
-const api = new MockApi({ backend: db.backend(), seed: emptySeed, adapterFor: (id) => real.get(id), latency: false, allowReset: false })
+const api = new MockApi({
+  backend: db.backend(),
+  seed: emptySeed,
+  adapterFor: (id) => real.get(id),
+  latency: false,
+  allowReset: false,
+  positions: { save: (id, list) => db.savePositions(id, list), load: (id, range) => db.loadPositions(id, range) },
+})
+
+// ---------- Ingestor de historial ----------
+// Cada INGEST_INTERVAL_MIN trae de los proveedores reales las posiciones nuevas de cada equipo
+// registrado (desde la última guardada; la primera vez, las últimas INGEST_BACKFILL_HOURS).
+const INGEST_MIN = Number(process.env.INGEST_INTERVAL_MIN ?? 5)
+const BACKFILL_H = Number(process.env.INGEST_BACKFILL_HOURS ?? 24)
+let ingesting = false
+async function ingestAll() {
+  if (ingesting) return
+  ingesting = true
+  try {
+    for (const d of api.realDevices()) {
+      const last = await db.lastPositionTs(d.id)
+      const now = Date.now()
+      // Nunca más de 7 días por vuelta; 1 s de solape por si llegan puntos con la misma hora
+      const from = Math.max(last ? new Date(last).getTime() - 1000 : now - BACKFILL_H * 3600e3, now - 7 * 86400e3)
+      try {
+        const n = await api.ingestTrack(d, { from: new Date(from).toISOString(), to: new Date(now).toISOString() })
+        if (n) console.log(`  📥 ${d.tagName}: ${n} posiciones nuevas guardadas`)
+      } catch (e) {
+        console.warn(`  ⚠️  Ingestor ${d.tagName}: ${(e as Error).message}`)
+      }
+    }
+  } finally {
+    ingesting = false
+  }
+}
+if (real.size && INGEST_MIN > 0) {
+  setTimeout(ingestAll, 5_000)
+  setInterval(ingestAll, INGEST_MIN * 60_000)
+}
 
 // ---------- API RPC ----------
 const allowed = new Set<string>(API_METHODS)
@@ -121,6 +159,7 @@ http.on('request', (req, res) => {
 http.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🚀 Emonk GPS local en http://localhost:${PORT}`)
   console.log(`   Base de datos: ${db.description}`)
+  if (real.size && INGEST_MIN > 0) console.log(`   Historial: se guarda cada ${INGEST_MIN} min (primera vez, últimas ${BACKFILL_H} h)`)
   console.log(`   Proveedores reales: ${real.size ? [...real.keys()].join(', ') : 'ninguno (revisá .env.local)'}; el resto, simulados\n`)
 })
 

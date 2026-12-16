@@ -126,7 +126,8 @@ export default function HistoryTab({ device }: { device: Device }) {
       <ErrorBox error={error} />
 
       {summary && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+          <Stat label="Posiciones" value={points!.length} />
           <Stat label="Distancia" value={fmtKm(summary.distanceM)} />
           <Stat label="Tiempo en movimiento" value={fmtDuration(summary.movingMs)} />
           <Stat label="Vel. máxima" value={`${Math.round(summary.maxSpeed)} km/h`} />
@@ -141,8 +142,20 @@ export default function HistoryTab({ device }: { device: Device }) {
             {loading && <div className="absolute inset-0 z-[1000] flex items-center justify-center bg-white/60"><Loading label="Cargando recorrido…" /></div>}
             <BaseMap>
               {points && points.length > 0 && <FitBounds points={points.map((p) => [p.lat, p.lng])} once={false} />}
+              {/* Recorrido completo punteado: une también los tramos separados por huecos > 15 min */}
+              {points && points.length > 1 && (
+                <Polyline positions={points.map((p): [number, number] => [p.lat, p.lng])} pathOptions={{ color: '#0d9488', weight: 2, opacity: 0.6, dashArray: '4 6' }} />
+              )}
               {segs.map((s, i) => (
                 <Polyline key={i} positions={s} pathOptions={{ color: '#0d9488', weight: 4, opacity: 0.85 }} />
+              ))}
+              {/* Cada posición reportada, para que se vean aunque el equipo reporte cada mucho tiempo */}
+              {points?.map((p, i) => (
+                <CircleMarker key={`p${p.ts}`} center={[p.lat, p.lng]} radius={3.5} pathOptions={{ color: '#0f766e', weight: 1.5, fillColor: '#fff', fillOpacity: 1 }} eventHandlers={{ click: () => setIdx(i) }}>
+                  <Tooltip>
+                    {fmtDateTime(p.ts)} · {Math.round(p.speedKmh)} km/h · {p.source.toUpperCase()}
+                  </Tooltip>
+                </CircleMarker>
               ))}
               {overspeed.map((p) => (
                 <CircleMarker key={p.ts} center={[p.lat, p.lng]} radius={3} pathOptions={{ color: '#dc2626', fillOpacity: 1 }}>
