@@ -6,3 +6,6 @@ dist
 cdk.out
 *.tsbuildinfo
 .claude/
+
+# Salida de scripts de prueba contra APIs reales
+probe-output/

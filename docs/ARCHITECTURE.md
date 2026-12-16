@@ -163,7 +163,37 @@ fabricante = un adaptador + registrarlo en `registry.ts`. `src/core` es TypeScri
 - Comandos por endpoint: `SendQueryStatusCmd`, `SendQueryParamCmd`, `LockVehicleCmd`
   (corte/restauración de motor), `SendTextCmd` (texto libre). Respuestas en `GetDeviceSendMsgRecords`.
 
+### 18GPS OpenAPI — `src/core/providers/gps18/`
+
+Documentación: https://apidoc.18gps.net:4443/web/#/645048599
+
+- GET a `https://openapi.18gps.net/GetDataService.aspx?method=…`. Login `loginSystem`
+  (`LoginType=ENTERPRISE`) → `mds` (token) + `id` de la unidad. `errorCode=403` = token
+  vencido → relogin único. `RefreshMds` permite renovarlo (1 vez/min).
+- **Estado de toda la cuenta en una llamada**: `getDeviceListByCustomId` (hasta 2.500
+  equipos). Con `mapType` vacío → WGS84. Respuesta "key + records" (mapa campo→índice).
+  En línea si `server_time − heart_time < 25 min`; `su = −9` = nunca activado.
+- `statenumber` y `value#` del historial comparten orden: odómetro, combustible, peso, temp.,
+  batería de respaldo %, voltaje, satélites, GSM, …, altitud, tipo de posición.
+- Historial `getHistoryMByMUtcNew`: páginas de 1.000 puntos (`from` = máximo de la página
+  anterior), tiempos en ms UTC. Límite 30 llamadas/min (el adaptador las espacia).
+- Alarmas con **código numérico** (tabla de ~130 códigos): historial `alarmOperation` (pide el
+  ID interno del equipo, no el IMEI) e incremental `queryLocalAlarmInfoUtc` con cursor
+  `max_time` (`pollAlarms`), que es el flujo natural del Ingestor.
+- Comandos `SendCommands` → `CmdNo`; si el equipo está desconectado queda **en cola**
+  (`USER_LEAVE`). Resultado con `GetCommandResults`, historial con `GetSendCmdList`.
+- Límite general 60 llamadas/min por cuenta.
+- Ofrece **push** de datos (documento PDF aparte): candidato para reemplazar el polling.
+- Prueba de conexión real (solo lectura): `npm run probe:gps18` con credenciales en `.env.local`.
+
 ## Preguntas abiertas a los proveedores
+
+**18GPS**
+1. Comando de **corte de motor** (relé / combustible) por modelo; solo están documentados SAFEON, SAFEOFF y PASSTHROUGH.
+2. ¿`mapType` vacío entrega WGS84 también en historial y alarmas?
+3. Huso de las fechas en texto (`2026/11/17 09:16:48`); el adaptador asume UTC+8.
+4. Unidad del odómetro (`value#` posición 0) y significado de cada bit de `status`.
+5. Alta del webhook de push y formato (el PDF menciona compresión GZIP).
 
 **iTracksense**
 1. ¿En qué huso interpreta `StartTime`/`EndTime`? (las respuestas son UTC; el adaptador asume UTC, configurable con `paramTzOffsetMin`).
