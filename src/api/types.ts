@@ -4,6 +4,7 @@ import type {
   CommandRecord,
   Device,
   DeviceSnapshot,
+  DeviceStatusReport,
   Position,
   TimeRange,
   User,
@@ -62,6 +63,8 @@ export interface ApiClient {
   // Telemetría
   getFleet(clientId?: string): Promise<FleetItem[]>
   getSnapshot(deviceId: string): Promise<DeviceSnapshot>
+  /** Ficha del equipo consultada en vivo al proveedor (sin caché) */
+  getDeviceStatus(deviceId: string): Promise<DeviceStatusReport>
   getTrack(deviceId: string, range: TimeRange): Promise<Position[]>
   getMileage(deviceId: string, range: TimeRange): Promise<number>
   getAlarms(range: TimeRange, deviceId?: string): Promise<AlarmEvent[]>
@@ -90,6 +93,6 @@ export const API_METHODS = [
   'listClients', 'getClient', 'createClient', 'updateClient',
   'listUsers', 'createUser', 'updateUser',
   'listDevices', 'getDevice', 'createDevice', 'updateDevice', 'deleteDevice',
-  'getFleet', 'getSnapshot', 'getTrack', 'getMileage', 'getAlarms',
+  'getFleet', 'getSnapshot', 'getDeviceStatus', 'getTrack', 'getMileage', 'getAlarms',
   'listCommands', 'sendCommand', 'listProviders', 'listProviderDevices', 'resetDemo',
 ] as const satisfies readonly (keyof ApiClient)[]

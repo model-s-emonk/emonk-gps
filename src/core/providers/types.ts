@@ -2,6 +2,7 @@ import type {
   AlarmEvent,
   AlarmType,
   DeviceSnapshot,
+  DeviceStatusReport,
   Page,
   Position,
   TimeRange,
@@ -48,6 +49,12 @@ export interface GpsProviderAdapter {
   listDevices?(page: number, pageSize: number): Promise<Page<DeviceSnapshot & { externalId: string; name?: string }>>
 
   reverseGeocode?(lat: number, lng: number): Promise<string>
+
+  /**
+   * Ficha completa del equipo consultada en vivo (modelo, firmware, SIM, vencimientos,
+   * configuración de la plataforma…). Sin caché: la UI la pide al abrir y con "Actualizar".
+   */
+  getDeviceStatus?(externalId: string): Promise<Omit<DeviceStatusReport, 'deviceId'>>
 
   /** Dirección actual resuelta por el proveedor a partir del equipo (no de una coordenada) */
   getAddress?(externalId: string): Promise<string>

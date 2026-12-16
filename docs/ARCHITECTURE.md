@@ -182,6 +182,14 @@ Documentación: https://apidoc.18gps.net:4443/web/#/645048599
   `max_time` (`pollAlarms`), que es el flujo natural del Ingestor.
 - Comandos `SendCommands` → `CmdNo`; si el equipo está desconectado queda **en cola**
   (`USER_LEAVE`). Resultado con `GetCommandResults`, historial con `GetSendCmdList`.
+- **Ficha del equipo** (`getDeviceStatus`, tarjeta "Estado del equipo" del Resumen con botón
+  Actualizar, sin caché): `loadUser` (modelo, firmware, SIM/ICCID, latido, última posición,
+  activación y vencimientos, límite de velocidad) + `GetAdvancedFunctionInfo` (LBS, WiFi,
+  alarmas de desconexión, corte de alimentación y ACC). Ambos piden el ID interno, no el IMEI.
+  En el XY501, `su` trae el ICCID (en el listado `su` es la velocidad).
+- **Intervalo de reporte**: la API no tiene método para leerlo ni cambiarlo. `TimeSet` de
+  `GetAdvancedFunctionInfo` es la lista de opciones de la plataforma (0 s … 3 días), no el valor
+  activo. La única vía es `SendCommands` con `PASSTHROUGH` y la sintaxis propia del modelo.
 - Límite general 60 llamadas/min por cuenta.
 - Ofrece **push** de datos (documento PDF aparte): candidato para reemplazar el polling.
 - Prueba de conexión real (solo lectura): `npm run probe:gps18` con credenciales en `.env.local`.
@@ -194,6 +202,10 @@ Documentación: https://apidoc.18gps.net:4443/web/#/645048599
 3. Huso de las fechas en texto (`2026/11/17 09:16:48`); el adaptador asume UTC+8.
 4. Unidad del odómetro (`value#` posición 0) y significado de cada bit de `status`.
 5. Alta del webhook de push y formato (el PDF menciona compresión GZIP).
+6. Manual de comandos del **XY501** (firmware TQ05_OSB7): intervalo de reporte, modo de una
+   posición diaria a hora fija o cada N horas, modo recuperación (cada 5 min) y comando para
+   consultar la configuración actual. ¿Hay un método de la API para el intervalo, como en la
+   web de 18GPS?
 
 **iTracksense**
 1. ¿En qué huso interpreta `StartTime`/`EndTime`? (las respuestas son UTC; el adaptador asume UTC, configurable con `paramTzOffsetMin`).

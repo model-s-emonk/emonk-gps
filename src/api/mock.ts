@@ -1,4 +1,4 @@
-import type { AlarmEvent, Client, CommandRecord, Device, DeviceSnapshot, Position, TimeRange, User } from '@/core/domain'
+import type { AlarmEvent, Client, CommandRecord, Device, DeviceSnapshot, DeviceStatusReport, Position, TimeRange, User } from '@/core/domain'
 import { createSimulatedAdapter } from '@/core/providers/simulator/adapter'
 import { regionForTimezone } from '@/core/providers/simulator/routes'
 import { setSimRegion } from '@/core/providers/simulator/sim'
@@ -329,6 +329,38 @@ export class MockApi implements ApiClient {
     await this.delay(40)
     const d = this.deviceOrThrow(deviceId)
     return { ...(await this.adapter(d).getSnapshot(d.externalId)), deviceId }
+  }
+  /** Ficha en vivo del proveedor; si el adaptador no la ofrece, se arma con el último estado */
+  async getDeviceStatus(deviceId: string): Promise<DeviceStatusReport> {
+    await this.delay(150)
+    const d = this.deviceOrThrow(deviceId)
+    const a = this.adapter(d)
+    if (a.getDeviceStatus) return { ...(await a.getDeviceStatus(d.externalId)), deviceId }
+    const s = await a.getSnapshot(d.externalId)
+    const p = s.lastPosition
+    return {
+      deviceId,
+      fetchedAt: new Date().toISOString(),
+      source: `${a.info.vendor} · estado más reciente`,
+      sections: [
+        {
+          title: 'Equipo',
+          items: [
+            { key: 'imei', label: 'IMEI', value: d.externalId, kind: 'mono' },
+            { key: 'model', label: 'Modelo', value: d.model || null },
+          ],
+        },
+        {
+          title: 'Estado',
+          items: [
+            { key: 'online', label: 'En línea', value: s.connectivity === 'online', kind: 'bool' },
+            { key: 'fix', label: 'Última posición', value: p?.ts ?? null, kind: 'datetime' },
+            { key: 'comm', label: 'Última comunicación', value: s.lastCommunication, kind: 'datetime' },
+            { key: 'coords', label: 'Coordenadas', value: p ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : null, kind: 'mono' },
+          ],
+        },
+      ],
+    }
   }
   async getTrack(deviceId: string, range: { from: string; to: string }) {
     await this.delay(250)

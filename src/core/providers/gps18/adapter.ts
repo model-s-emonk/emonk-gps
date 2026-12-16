@@ -14,7 +14,7 @@
  *
  * Usa solo `fetch`. IMPORTANTE: en producción se ejecuta SOLO en el backend.
  */
-import type { AlarmEvent, AlarmType, Connectivity, DeviceSnapshot, LocationSource, Page, Position, TimeRange } from '../../domain'
+import type { AlarmEvent, AlarmType, Connectivity, DeviceSnapshot, DeviceStatusItem, DeviceStatusReport, LocationSource, Page, Position, TimeRange } from '../../domain'
 import { haversine } from '../../geo'
 import type { CommandRequest, CommandResponse, GpsProviderAdapter } from '../types'
 import { GPS18_INFO } from './info'
@@ -252,6 +252,108 @@ export function mapStateRecord(r: Record<string, any>): DeviceSnapshot & { exter
   }
 }
 
+// ---------- Ficha del equipo (loadUser + GetAdvancedFunctionInfo) ----------
+
+const ONLINE_TEXT_WINDOW_MS = ONLINE_WINDOW_MS
+
+/** "2026/12/16" → "2026-12-16" (fecha sin hora) */
+function textDate(s: unknown): string | null {
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(String(s ?? '').trim())
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null
+}
+
+const text = (v: unknown): string | null => {
+  const s = String(v ?? '').trim()
+  return s === '' || s === 'null' ? null : s
+}
+
+/** Segundos → "2 min", "1 h", "1 día"… */
+export function fmtSeconds(sec: number): string {
+  if (sec <= 0) return 'Apagado'
+  if (sec % 86400 === 0) return `${sec / 86400} ${sec === 86400 ? 'día' : 'días'}`
+  if (sec % 3600 === 0) return `${sec / 3600} h`
+  if (sec % 60 === 0) return `${sec / 60} min`
+  return `${sec} s`
+}
+
+/**
+ * Respuesta de `loadUser` (ficha) y, opcional, de `GetAdvancedFunctionInfo` (ajustes de la
+ * plataforma) → secciones para la UI. Las horas de texto vienen en el huso de la plataforma.
+ */
+export function mapDeviceStatus(u: Record<string, any>, adv: Record<string, any> | undefined, offsetMin: number, nowMs = Date.now()): DeviceStatusReport['sections'] {
+  const t = (v: unknown) => fromTextTime(text(v), offsetMin)
+  const heart = t(u.heart_time)
+  const online = adv?.IsOnline !== undefined ? adv.IsOnline === true || adv.IsOnline === 'true' : heart ? nowMs - new Date(heart).getTime() < ONLINE_TEXT_WINDOW_MS : null
+  // En algunos modelos `su` trae el ICCID de la SIM (en el listado es la velocidad)
+  const iccid = /^89\d{15,19}[0-9A-F]?$/i.test(String(u.su ?? '')) ? String(u.su) : null
+  const [lng, lat] = String(u.jingwei ?? '').split(';').map(Number)
+  const coords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0) ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : null
+  const speedLimit = num(u.sudu)
+  const items = (list: (DeviceStatusItem | false)[]) => list.filter((x): x is DeviceStatusItem => !!x && x.value !== null && x.value !== undefined)
+
+  const sections: DeviceStatusReport['sections'] = [
+    {
+      title: 'Equipo',
+      items: items([
+        { key: 'name', label: 'Nombre en el proveedor', value: text(u.user_name) },
+        { key: 'imei', label: 'IMEI', value: text(u.sim_id), kind: 'mono' },
+        { key: 'model', label: 'Modelo', value: text(u.showMacName) ?? text(u.product_type) },
+        { key: 'firmware', label: 'Firmware', value: text(u.macVersion), kind: 'mono' },
+        { key: 'plate', label: 'Patente (proveedor)', value: text(u.sex) },
+        { key: 'phone', label: 'N.º de la SIM', value: text(u.phone), kind: 'mono' },
+        { key: 'iccid', label: 'ICCID de la SIM', value: iccid, kind: 'mono' },
+        { key: 'remark', label: 'Observaciones', value: text(u.deviceRemark) ?? text(u.remark) },
+      ]),
+    },
+    {
+      title: 'Estado',
+      items: items([
+        { key: 'online', label: 'En línea', value: online, kind: 'bool', hint: 'Último latido hace menos de 25 min' },
+        { key: 'heart', label: 'Último latido (heartbeat)', value: heart, kind: 'datetime', hint: 'Última vez que el equipo se comunicó, aunque no envíe posición' },
+        { key: 'fix', label: 'Última posición (GPS)', value: t(u.sys_time), kind: 'datetime' },
+        { key: 'update', label: 'Última actualización', value: t(u.datetime), kind: 'datetime' },
+        { key: 'coords', label: 'Coordenadas', value: coords, kind: 'mono' },
+      ]),
+    },
+    {
+      title: 'Servicio',
+      items: items([
+        { key: 'factory', label: 'Fabricación', value: textDate(u.factory_date), kind: 'date' },
+        { key: 'activated', label: 'Activación', value: textDate(u.use_time), kind: 'date' },
+        { key: 'userExpires', label: 'Vencimiento (usuario)', value: textDate(u.out_time), kind: 'date' },
+        { key: 'platformExpires', label: 'Vencimiento (plataforma)', value: textDate(u.create_time), kind: 'date' },
+      ]),
+    },
+  ]
+
+  const cfg: (DeviceStatusItem | false)[] = [
+    { key: 'speedLimit', label: 'Límite de velocidad', value: speedLimit === undefined ? null : speedLimit > 0 ? `${speedLimit} km/h` : 'Sin límite' },
+    { key: 'offlineAlarm', label: 'Alarma por desconexión', value: adv ? adv.OffLineAlarm === true : Number(u.alarm) === 1, kind: 'bool' },
+  ]
+  if (adv) {
+    const times = String(adv.TimeSet ?? '').split(',').map(Number).filter((n) => Number.isFinite(n))
+    cfg.push(
+      { key: 'lbs', label: 'Posición por antenas (LBS)', value: adv.LbsOpen === true, kind: 'bool' },
+      { key: 'wifi', label: 'Posición por WiFi', value: adv.WifiOpen === true, kind: 'bool' },
+      { key: 'quick', label: 'Posicionamiento rápido', value: adv.QuickPosiOpen === true, kind: 'bool' },
+      { key: 'powerCut', label: 'Alarma por corte de alimentación', value: adv.IsOffAlarm === true, kind: 'bool' },
+      { key: 'acc', label: 'Alarma de contacto (ACC)', value: Number(adv.AccAlarm) === 1, kind: 'bool' },
+      Number(adv.LowBatteryAlarmVal) > 0 && { key: 'lowBattery', label: 'Umbral batería baja', value: `${adv.LowBatteryAlarmVal}%` },
+      Number(adv.OffLineTimeM) > 0 && { key: 'offlineAfter', label: 'Desconexión después de', value: `${adv.OffLineTimeM} min` },
+      Number(adv.StopTime) > 0 && { key: 'stopTime', label: 'Tiempo para considerar parada', value: fmtSeconds(Number(adv.StopTime)) },
+      Number(adv.IdleDuration) > 0 && { key: 'idle', label: 'Ralentí después de', value: fmtSeconds(Number(adv.IdleDuration)) },
+      times.length > 0 && {
+        key: 'timeSet',
+        label: 'Intervalos que ofrece la plataforma',
+        value: times.map(fmtSeconds).join(', '),
+        hint: 'Lista de opciones del proveedor; la API no informa cuál está activa en el equipo',
+      },
+    )
+  }
+  sections.push({ title: 'Ajustes en 18GPS', items: items(cfg) })
+  return sections.filter((s) => s.items.length)
+}
+
 const ALL_ALARM_CODES = Array.from({ length: 150 }, (_, i) => i).join(',')
 
 // ---------- Adaptador ----------
@@ -374,6 +476,26 @@ export class Gps18Adapter implements GpsProviderAdapter {
     if (!externalIds.length) return all
     const wanted = new Set(externalIds)
     return all.filter((d) => wanted.has(d.externalId))
+  }
+
+  /** Ficha en vivo: `loadUser` y, si responde, `GetAdvancedFunctionInfo` (ambos piden el ID interno). */
+  async getDeviceStatus(externalId: string): Promise<Omit<DeviceStatusReport, 'deviceId'>> {
+    const userId = await this.providerId(externalId)
+    const [detail, adv] = await Promise.allSettled([
+      this.call('loadUser', () => ({ user_id: userId })),
+      this.call('GetAdvancedFunctionInfo', () => ({ userid: userId })),
+    ])
+    if (detail.status === 'rejected') throw detail.reason
+    const u = detail.value?.data?.[0]
+    if (!u) throw new Gps18ApiError(`El proveedor no devolvió la ficha del equipo ${externalId}`, '2000', 'loadUser')
+    const a = adv.status === 'fulfilled' ? adv.value?.data?.[0] : undefined
+    const warnings = adv.status === 'rejected' ? [`No se pudieron leer los ajustes avanzados: ${(adv.reason as Error).message}`] : undefined
+    return {
+      fetchedAt: new Date().toISOString(),
+      source: `18GPS · loadUser${a ? ' + GetAdvancedFunctionInfo' : ''}`,
+      sections: mapDeviceStatus(u, a, this.textOffset),
+      warnings,
+    }
   }
 
   async listDevices(page: number, pageSize: number) {

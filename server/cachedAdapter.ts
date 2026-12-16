@@ -46,6 +46,8 @@ export function withSnapshotCache(adapter: GpsProviderAdapter, db: Persistence, 
     getMileage: adapter.getMileage?.bind(adapter),
     sendCommand: adapter.sendCommand.bind(adapter),
     getCommandResponses: adapter.getCommandResponses?.bind(adapter),
+    // La ficha del equipo se consulta siempre en vivo (sin caché)
+    getDeviceStatus: adapter.getDeviceStatus?.bind(adapter),
     async getSnapshots(externalIds: string[]) {
       const list = await all()
       if (!externalIds.length) return list

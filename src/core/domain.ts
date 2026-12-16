@@ -133,6 +133,27 @@ export interface DeviceSnapshot {
   extra?: Record<string, string | number | boolean | null>
 }
 
+/** Dato del estado del equipo tal como lo informa el proveedor (ficha del equipo) */
+export interface DeviceStatusItem {
+  key: string
+  label: string
+  value: string | number | boolean | null
+  /** Cómo mostrar el valor; por defecto texto */
+  kind?: 'text' | 'datetime' | 'date' | 'bool' | 'mono'
+  hint?: string
+}
+
+/** Ficha del equipo consultada en vivo al proveedor (botón "Actualizar") */
+export interface DeviceStatusReport {
+  deviceId: string
+  fetchedAt: ISODate
+  /** Origen de los datos, p. ej. "18GPS · loadUser + GetAdvancedFunctionInfo" */
+  source: string
+  sections: { title: string; items: DeviceStatusItem[] }[]
+  /** Avisos (p. ej. una consulta secundaria que falló) */
+  warnings?: string[]
+}
+
 export type AlarmType =
   | 'sos'
   | 'overspeed'

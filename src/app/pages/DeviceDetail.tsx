@@ -11,6 +11,7 @@ import { useAsync } from '../lib/useAsync'
 import HistoryTab from './device/HistoryTab'
 import ConfigTab from './device/ConfigTab'
 import AlarmList from './device/AlarmList'
+import StatusCard from './device/StatusCard'
 
 const TABS = [
   { key: 'summary', label: 'Resumen' },
@@ -125,6 +126,9 @@ function SummaryTab({ deviceId, tagName }: { deviceId: string; tagName: string }
             </dl>
           </div>
         )}
+      </div>
+      <div className="lg:col-span-3">
+        <StatusCard deviceId={deviceId} onRefresh={() => snap.reload(true)} />
       </div>
     </div>
   )
