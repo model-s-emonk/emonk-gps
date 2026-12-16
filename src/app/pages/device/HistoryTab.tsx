@@ -9,7 +9,7 @@ import { ErrorBox, Loading, Stat } from '../../components/ui'
 import { fmtDateTime, fmtDuration, fmtKm, fmtTime, toLocalInput } from '../../lib/format'
 import { segments, summarize } from './history'
 
-type Preset = 'today' | 'yesterday' | '24h' | '3d' | 'custom'
+type Preset = 'today' | 'yesterday' | '24h' | '3d' | '7d' | '30d' | 'custom'
 
 function presetRange(p: Preset): [Date, Date] {
   const now = new Date()
@@ -22,6 +22,10 @@ function presetRange(p: Preset): [Date, Date] {
       return [new Date(now.getTime() - 86400_000), now]
     case '3d':
       return [new Date(now.getTime() - 3 * 86400_000), now]
+    case '7d':
+      return [new Date(now.getTime() - 7 * 86400_000), now]
+    case '30d':
+      return [new Date(now.getTime() - 30 * 86400_000), now]
     default:
       return [sod, now]
   }
@@ -134,6 +138,8 @@ export default function HistoryTab({ device }: { device: Device }) {
               ['yesterday', 'Ayer'],
               ['24h', 'Últimas 24 h'],
               ['3d', 'Últimos 3 días'],
+              ['7d', '7 días'],
+              ['30d', '30 días'],
             ] as [Preset, string][]
           ).map(([k, label]) => (
             <button

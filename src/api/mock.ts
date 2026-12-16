@@ -333,8 +333,7 @@ export class MockApi implements ApiClient {
   async getTrack(deviceId: string, range: { from: string; to: string }) {
     await this.delay(250)
     const d = this.deviceOrThrow(deviceId)
-    const days = (new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400_000
-    if (days > 7) throw new ApiError('El rango máximo de consulta es 7 días')
+    if (new Date(range.to).getTime() < new Date(range.from).getTime()) throw new ApiError('La fecha "Desde" debe ser anterior a "Hasta"')
     const real = this.adapterFor?.(d.providerId)
     if (!real || !this.positions) return this.adapter(d).getTrack(d.externalId, range)
     // Proveedor real: lo nuevo se guarda en nuestra base y se devuelve todo lo guardado
